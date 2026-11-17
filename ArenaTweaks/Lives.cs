@@ -181,8 +181,48 @@ namespace ArenaTweaks
                 arenaCenter = null;
                 arenaSpotLogged = false;
                 missLogs = 0;
+                RecentSpots.Clear();
             }
             return true;
+        }
+
+        /// <summary>この数秒にレースで復活させた場所(同じ場所にカートを 2 台出さないため)。</summary>
+        private static readonly List<KeyValuePair<float, Vector3>> RecentSpots = new List<KeyValuePair<float, Vector3>>();
+
+        /// <summary>
+        /// 同時に倒れた人は、同じ場所で復活することになる(走っている人がいないと、いちばん手前のコースの同じ点を選ぶ)。
+        /// カートが重なると片方が乗れないので、5 秒以内に使った場所の近くなら、横(左右 1.8 m・3.6 m)か少し後ろへずらす。
+        /// </summary>
+        private static Spot Separate(ArenaRace race, Spot spot)
+        {
+            RecentSpots.RemoveAll(s => Time.time - s.Key > 5f);
+            bool Taken(Vector3 p) => RecentSpots.Exists(s => Vector3.Distance(s.Value, p) < 2.5f);
+            if (Taken(spot.Position))
+            {
+                Vector3 forward = Flat(spot.Rotation * Vector3.forward);
+                Vector3 right = Vector3.Cross(Vector3.up, forward);
+                bool moved = false;
+                foreach (float back in new[] { 0f, 3f })
+                {
+                    foreach (float side in new[] { 1.8f, -1.8f, 3.6f, -3.6f })
+                    {
+                        Vector3 origin = spot.Position + right * side - forward * back + Vector3.up * 3f;
+                        if (FindTrack(race, origin, out Vector3 point, out ArenaRaceTrackPiece piece) && PieceSafe(piece, 2f) && !Taken(point))
+                        {
+                            spot = new Spot { Position = point, Rotation = spot.Rotation, PieceIndex = piece.pieceIndex };
+                            moved = true;
+                            break;
+                        }
+                    }
+                    if (moved)
+                    {
+                        break;
+                    }
+                }
+                Plugin.Log.LogInfo(moved ? "同時に復活する人と重ならないように、復活する場所をずらしました" : "同時に復活する人と場所が重なりますが、ずらせる場所がありませんでした");
+            }
+            RecentSpots.Add(new KeyValuePair<float, Vector3>(Time.time, spot.Position));
+            return spot;
         }
 
         private static bool CanRevive()
@@ -469,6 +509,7 @@ namespace ArenaTweaks
                 bool groundedOnly = Plugin.RaceGroundedOnly.Value && Time.time - start < 6f;
                 if (l.Avatar.isDisabled && TryFindRaceSpot(race, l.Avatar, groundedOnly, out spot))
                 {
+                    spot = Separate(race, spot); // 同時に復活する人と重ならないように
                     break;
                 }
                 if (Time.time - start > 20f)

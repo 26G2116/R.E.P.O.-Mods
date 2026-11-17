@@ -19,7 +19,7 @@ namespace ArenaTweaks
     {
         public const string PluginGuid = "shunm.ArenaTweaks";
         public const string PluginName = "ArenaTweaks";
-        public const string PluginVersion = "0.1.3";
+        public const string PluginVersion = "0.1.4";
 
         internal static ManualLogSource Log;
         internal static Runner Runner;
