@@ -11,21 +11,28 @@ namespace ArenaTweaks
 {
     /// <summary>
     /// レースのクラウン(ホストの PC)。
-    /// - コースに貴重品が置かれるとき、ときどき代わりにクラウン(敵)を置く。同時に 1 体まで
+    /// - コースに貴重品が置かれるとき、ときどき代わりにクラウン(敵)を置く。同時に出せる数は設定で決める
     /// - レースには敵が歩くための道(ナビメッシュ・地点)がないので、置かれた場所から動かずに、見つけた人をビームで撃つ
-    /// - 足場のコースが落ち始めたら隠して、次に貴重品が置かれるときに、その場所へ置き直す(同じ 1 体を使い回す)
+    /// - 足場のコースが落ち始めたら隠して、次に貴重品が置かれるときに、その場所へ置き直す(出したクラウンを使い回す)
     /// </summary>
     internal static class RaceClown
     {
+        /// <summary>出したクラウン 1 体ぶんの状態。</summary>
+        private sealed class Clown
+        {
+            public int Number;
+            public EnemyParent Parent;
+            public ArenaRaceTrackPiece Piece;
+            public Vector3? Wanted;
+            public float FreeSince = -999f;
+            public float PlacedAt;
+            public bool LastSpawned;
+            public EnemyBeamer.State? LastBeamerState;
+        }
+
         private static Object sceneKey;
-        private static EnemyParent clown;
-        private static ArenaRaceTrackPiece clownPiece;
-        private static Vector3? wantedPosition;
-        private static float freeSince = -999f;
-        private static float placedAt;
+        private static readonly List<Clown> Clowns = new List<Clown>();
         private static bool unavailable;
-        private static bool lastSpawned;
-        private static EnemyBeamer.State? lastBeamerState;
         private static int stateLogs;
 
         private static void EnsureScene(ArenaRace race)
@@ -35,14 +42,9 @@ namespace ArenaTweaks
                 return;
             }
             sceneKey = race;
-            lastSpawned = false;
-            lastBeamerState = null;
-            stateLogs = 0;
-            clown = null;
-            clownPiece = null;
-            wantedPosition = null;
-            freeSince = -999f;
+            Clowns.Clear();
             unavailable = false;
+            stateLogs = 0;
         }
 
         /// <summary>Runner から毎フレーム: 足場が落ちたら隠す。</summary>
@@ -54,61 +56,65 @@ namespace ArenaTweaks
                 return;
             }
             EnsureScene(race);
-            LogState();
-            if (!clown || wantedPosition == null)
+            Clowns.RemoveAll(c => !c.Parent && c.Wanted == null && Time.time - c.PlacedAt > 15f); // 消えてしまったもの
+            foreach (Clown c in Clowns)
             {
-                return;
-            }
-            bool fell = clown.Spawned && clown.Enemy && clown.Enemy.transform.position.y < wantedPosition.Value.y - 10f;
-            if (!PieceStillThere(clownPiece) || fell)
-            {
-                Plugin.Log.LogInfo(fell ? "クラウンが落ちたので隠します" : "クラウンの足場が落ちるので隠します");
-                wantedPosition = null;
-                clownPiece = null;
-                freeSince = Time.time;
-                if (clown.Spawned)
+                LogState(c);
+                if (!c.Parent || c.Wanted == null)
                 {
-                    clown.Despawn();
+                    continue;
                 }
-                clown.DespawnedTimer = 9999f;
-                return;
-            }
-            if (clown.Spawned)
-            {
-                clown.SpawnedTimer = Mathf.Max(clown.SpawnedTimer, 60f); // 時間で勝手に消えないように
+                bool fell = c.Parent.Spawned && c.Parent.Enemy && c.Parent.Enemy.transform.position.y < c.Wanted.Value.y - 10f;
+                if (!PieceStillThere(c.Piece) || fell)
+                {
+                    Plugin.Log.LogInfo(fell ? $"クラウン {c.Number} が落ちたので隠します" : $"クラウン {c.Number} の足場が落ちるので隠します");
+                    c.Wanted = null;
+                    c.Piece = null;
+                    c.FreeSince = Time.time;
+                    if (c.Parent.Spawned)
+                    {
+                        c.Parent.Despawn();
+                    }
+                    c.Parent.DespawnedTimer = 9999f;
+                    continue;
+                }
+                if (c.Parent.Spawned)
+                {
+                    c.Parent.SpawnedTimer = Mathf.Max(c.Parent.SpawnedTimer, 60f); // 時間で勝手に消えないように
+                }
             }
         }
 
         /// <summary>ログ: クラウンが出た・隠れた、と、動き(ビームの構え・撃つなど)が変わったとき。</summary>
-        private static void LogState()
+        private static void LogState(Clown c)
         {
-            if (!clown)
+            if (!c.Parent)
             {
                 return;
             }
-            bool spawned = clown.Spawned;
-            if (spawned != lastSpawned)
+            bool spawned = c.Parent.Spawned;
+            if (spawned != c.LastSpawned)
             {
-                lastSpawned = spawned;
-                if (spawned && clown.Enemy)
+                c.LastSpawned = spawned;
+                if (spawned && c.Parent.Enemy)
                 {
-                    Vector3 pos = clown.Enemy.transform.position;
+                    Vector3 pos = c.Parent.Enemy.transform.position;
                     float nearest = SemiFunc.PlayerGetAll().Where(p => p && !p.isDisabled)
                         .Select(p => Vector3.Distance(p.transform.position, pos)).DefaultIfEmpty(-1f).Min();
-                    Plugin.Log.LogInfo($"クラウンが出てきました(位置 {pos}、いちばん近い人まで {nearest:F0} m)");
+                    Plugin.Log.LogInfo($"クラウン {c.Number} が出てきました(位置 {pos}、いちばん近い人まで {nearest:F0} m)");
                 }
                 else
                 {
-                    Plugin.Log.LogInfo("クラウンが隠れました");
+                    Plugin.Log.LogInfo($"クラウン {c.Number} が隠れました");
                 }
             }
-            EnemyBeamer beamer = clown.GetComponentInChildren<EnemyBeamer>(true);
-            if (beamer && beamer.currentState != lastBeamerState)
+            EnemyBeamer beamer = c.Parent.GetComponentInChildren<EnemyBeamer>(true);
+            if (beamer && beamer.currentState != c.LastBeamerState)
             {
-                lastBeamerState = beamer.currentState;
-                if (stateLogs++ < 60)
+                c.LastBeamerState = beamer.currentState;
+                if (stateLogs++ < 80)
                 {
-                    Plugin.Log.LogInfo($"クラウンの動き: {beamer.currentState}");
+                    Plugin.Log.LogInfo($"クラウン {c.Number} の動き: {beamer.currentState}");
                 }
             }
         }
@@ -116,18 +122,19 @@ namespace ArenaTweaks
         private static bool PieceStillThere(ArenaRaceTrackPiece piece) =>
             piece && !piece.plunging && (!piece.countdownStarted || piece.countdownTimer > 0.5f);
 
-        private static bool IsFree()
+        /// <summary>置き直せる(足場が落ちて隠れている・倒されて消えている)クラウン。</summary>
+        private static bool IsFree(Clown c)
         {
-            if (!clown)
+            if (!c.Parent)
             {
-                return wantedPosition == null || Time.time - placedAt > 15f; // 出すのに失敗したままにしない
+                return false;
             }
-            if (wantedPosition == null)
+            if (c.Wanted == null)
             {
-                return Time.time - freeSince >= Plugin.ClownCooldown.Value;
+                return Time.time - c.FreeSince >= Plugin.ClownCooldown.Value;
             }
             // 倒されて消えている(置いてからしばらくたっても出ていない)
-            return !clown.Spawned && Time.time - placedAt > 10f;
+            return !c.Parent.Spawned && Time.time - c.PlacedAt > 10f;
         }
 
         /// <summary>貴重品を置くところで呼ぶ。クラウンを置いたら true(貴重品は置かない)。</summary>
@@ -144,7 +151,18 @@ namespace ArenaTweaks
                 return false;
             }
             ArenaRaceTrackPiece piece = spawner.GetComponentInParent<ArenaRaceTrackPiece>();
-            if (!piece || piece.pieceIndex < Plugin.ClownFirstPiece.Value || !IsFree())
+            if (!piece || piece.pieceIndex < Plugin.ClownFirstPiece.Value)
+            {
+                return false;
+            }
+            // 同じコースに 2 体は置かない
+            if (Clowns.Any(c => c.Wanted != null && c.Piece == piece))
+            {
+                return false;
+            }
+            Clown reuse = Clowns.FirstOrDefault(IsFree);
+            bool canAdd = Clowns.Count(c => c.Parent) < Plugin.ClownMaxCount.Value;
+            if (reuse == null && !canAdd)
             {
                 return false;
             }
@@ -157,34 +175,37 @@ namespace ArenaTweaks
             {
                 position = hit.point;
             }
-            wantedPosition = position;
-            clownPiece = piece;
-            placedAt = Time.time;
-            if (clown)
+            if (reuse != null)
             {
-                // 使い回す: 隠れているなら、すぐ出てこさせる(出てくるときに、この場所へ動かす)
-                if (clown.Spawned)
+                reuse.Wanted = position;
+                reuse.Piece = piece;
+                reuse.PlacedAt = Time.time;
+                // 隠れているなら、すぐ出てこさせる(出てくるときに、この場所へ動かす)
+                if (reuse.Parent.Spawned)
                 {
-                    clown.Enemy.EnemyTeleported(position);
+                    reuse.Parent.Enemy.EnemyTeleported(position);
                 }
                 else
                 {
-                    clown.DespawnedTimer = 0.3f;
+                    reuse.Parent.DespawnedTimer = 0.3f;
                 }
-                Plugin.Log.LogInfo($"クラウンをコース {piece.pieceIndex} に置き直します");
+                Plugin.Log.LogInfo($"クラウン {reuse.Number} をコース {piece.pieceIndex} に置き直します");
                 return true;
             }
-            if (!Spawn(position))
+            var clown = new Clown { Number = Clowns.Count + 1, Wanted = position, Piece = piece, PlacedAt = Time.time };
+            if (!Spawn(clown, position))
             {
-                wantedPosition = null;
-                clownPiece = null;
                 return false;
             }
-            Plugin.Log.LogInfo($"クラウンをコース {piece.pieceIndex} に置きました");
+            Clowns.Add(clown);
+            Plugin.Log.LogInfo($"クラウン {clown.Number} をコース {piece.pieceIndex} に置きました(同時に {Plugin.ClownMaxCount.Value} 体まで)");
             return true;
         }
 
-        internal static bool IsOurs(Enemy enemy) => clown && enemy && enemy.EnemyParent == clown;
+        private static Clown Find(Enemy enemy) =>
+            enemy ? Clowns.FirstOrDefault(c => c.Parent && enemy.EnemyParent == c.Parent) : null;
+
+        internal static bool IsOurs(Enemy enemy) => Find(enemy) != null;
 
         /// <summary>
         /// 敵が出てくるとき(SemiFunc.EnemySpawn)。ゲームは出てくる地点を探すが、レースには地点がなく出てこられないので、
@@ -192,19 +213,20 @@ namespace ArenaTweaks
         /// </summary>
         internal static bool OnEnemySpawn(Enemy enemy)
         {
-            if (wantedPosition == null)
+            Clown c = Find(enemy);
+            if (c == null || c.Wanted == null)
             {
                 enemy.EnemyParent.Despawn();
                 enemy.EnemyParent.DespawnedTimer = 9999f;
                 return false;
             }
-            enemy.EnemyTeleported(wantedPosition.Value);
+            enemy.EnemyTeleported(c.Wanted.Value);
             enemy.EnemyParent.firstSpawnPointUsed = true;
             AddPlayers(enemy);
             return true;
         }
 
-        private static bool Spawn(Vector3 position)
+        private static bool Spawn(Clown clown, Vector3 position)
         {
             if (!LevelGenerator.Instance || !LevelGenerator.Instance.EnemyParent || !EnemyDirector.instance)
             {
@@ -248,9 +270,9 @@ namespace ArenaTweaks
                 {
                     enemy.EnemyTeleported(position);
                 }
-                clown = parent;
+                clown.Parent = parent;
                 Plugin.Runner.StartCoroutine(AfterSpawn(parent));
-                return true; // 1 体だけ
+                return true; // 1 回に 1 体
             }
             Plugin.Log.LogWarning($"敵の設定「{setup.name}」に、出せる敵がありませんでした");
             unavailable = true;

@@ -306,9 +306,18 @@ namespace ArenaTweaks
         }
 
         /// <summary>復活した人が、決めた場所から離れていたら(頭が動いてしまったなど)、その場所へ動かす。</summary>
-        private static void Correct(Life l, Vector3 position, Quaternion rotation, float tolerance, string what)
+        private static void Correct(Life l, Vector3 position, Quaternion rotation, float tolerance, string what, bool horizontalOnly = false)
         {
-            if (!l.Avatar || l.Avatar.isDisabled || Vector3.Distance(l.Avatar.transform.position, position) <= tolerance)
+            if (!l.Avatar || l.Avatar.isDisabled)
+            {
+                return;
+            }
+            Vector3 offset = l.Avatar.transform.position - position;
+            if (horizontalOnly)
+            {
+                offset.y = 0f;
+            }
+            if (offset.magnitude <= tolerance)
             {
                 return;
             }
@@ -359,13 +368,19 @@ namespace ArenaTweaks
                 yield break;
             }
             l.Avatar.Revive(false);
+            // 復活してすぐ狙われないように守る(転ばない・減った体力をすぐ戻す)。体力を満タンにするまでの時間の分だけ長く
+            if (Plugin.ArenaProtectSeconds.Value > 0f)
+            {
+                Protection.Protect(l.Avatar, Plugin.ArenaProtectSeconds.Value + 0.5f);
+            }
             l.Pending = false;
             l.Reviving = false;
             RestoreHead(l);
-            Plugin.Log.LogInfo($"{l.Name} が復活しました(残り {l.Left} 機)");
+            Plugin.Log.LogInfo($"{l.Name} が復活しました(残り {l.Left} 機、{Plugin.ArenaProtectSeconds.Value:0.#} 秒守ります)");
             yield return new WaitForSeconds(0.5f);
             LogRevivePosition(l, spot);
-            Correct(l, spot, l.Avatar ? l.Avatar.transform.rotation : Quaternion.identity, 2.5f, "復活する場所");
+            // 高いところから落ちてくるので、横にずれたときだけ動かす
+            Correct(l, spot, l.Avatar ? l.Avatar.transform.rotation : Quaternion.identity, 2.5f, "復活する場所", true);
             if (l.Avatar && !l.Avatar.isDisabled && l.Avatar.playerHealth)
             {
                 l.Avatar.playerHealth.HealOther(l.Avatar.playerHealth.maxHealth, false);
@@ -407,6 +422,22 @@ namespace ArenaTweaks
             }
             Vector3 center = arenaCenter.Value;
             float height = Plugin.ArenaReviveHeight.Value;
+            // 毎回同じ場所だと待ち伏せされるので、中央のまわりのランダムな場所(床がある所)にする
+            float spread = Plugin.ArenaReviveSpread.Value;
+            if (spread > 0.1f && FindFloor(center + Vector3.up * 40f, 120f, out RaycastHit centerFloor))
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector2 r = UnityEngine.Random.insideUnitCircle * spread;
+                    Vector3 candidate = new Vector3(center.x + r.x, center.y, center.z + r.y);
+                    // 中央の床に近い高さの床だけ(高い台の上や、落ちた床のずっと下を選ばない。中央が王冠の台なら、まわりの床は少し低い)
+                    if (FindFloor(candidate + Vector3.up * 40f, 120f, out RaycastHit floor) &&
+                        floor.point.y <= centerFloor.point.y + 1.5f && floor.point.y >= centerFloor.point.y - 4f)
+                    {
+                        return floor.point + Vector3.up * height;
+                    }
+                }
+            }
             if (FindFloor(center + Vector3.up * 40f, 120f, out RaycastHit hit))
             {
                 if (!arenaSpotLogged)
@@ -473,6 +504,7 @@ namespace ArenaTweaks
             l.Reviving = false;
             RestoreHead(l);
             Plugin.Log.LogInfo($"{l.Name} がコース {spot.PieceIndex} で復活しました(残り {l.Left} 機)");
+            Plugin.Runner.StartCoroutine(BoostWhenSeated(race, l.Avatar, vehicle, spot.Rotation * Vector3.forward));
             yield return new WaitForSeconds(0.6f);
             LogRevivePosition(l, spot.Position);
             // カートに乗れていない(遠くにいる)ときは、カートのところへ動かす
@@ -481,6 +513,96 @@ namespace ArenaTweaks
                 Correct(l, vehicle.transform.position + Vector3.up * 1f, spot.Rotation, 5f, "カート");
             }
             SayRevived(l);
+        }
+
+        /// <summary>
+        /// 復活した人がカートに乗れたら、速さをトップの人に合わせて、ブーストをかける(止まった状態から始めると、
+        /// コースが崩れるのに間に合わないため)。ブーストは元の MOD のスタートのブーストと同じく、ドリフトの最大ブーストを強めてかける。
+        /// カートの物理はホストが計算しているので、ホストでかければ全員に効く。
+        /// </summary>
+        private static IEnumerator BoostWhenSeated(ArenaRace race, PlayerAvatar player, ItemVehicle vehicle, Vector3 forward)
+        {
+            float boost = Plugin.RaceReviveBoost.Value;
+            bool matchSpeed = Plugin.RaceMatchSpeed.Value;
+            if (boost <= 0f && !matchSpeed)
+            {
+                yield break;
+            }
+            float giveUp = Time.time + 6f;
+            while (true)
+            {
+                if (!vehicle || !player || player.isDisabled || ArenaRace.instance != race || Time.time > giveUp)
+                {
+                    Plugin.Log.LogInfo("復活したカートに乗れないままなので、ブーストはかけません");
+                    yield break;
+                }
+                if (vehicle.seats != null && vehicle.seats.Length > 0 && vehicle.seats[0].seatedPlayer == player && vehicle.DriverFullyMounted)
+                {
+                    break;
+                }
+                yield return null;
+            }
+            forward.y = 0f;
+            forward = forward.sqrMagnitude > 0.01f ? forward.normalized : vehicle.transform.forward;
+            float speed = 0f;
+            if (matchSpeed && vehicle.rb)
+            {
+                speed = LeaderSpeed(race, vehicle);
+                if (speed > 0.5f)
+                {
+                    Vector3 v = vehicle.rb.linearVelocity;
+                    vehicle.rb.linearVelocity = forward * speed + Vector3.up * v.y;
+                }
+            }
+            if (boost > 0f)
+            {
+                float originalForward = vehicle.driftBoostLevel3ForwardBoost;
+                float originalSpeed = vehicle.driftBoostLevel3SpeedBoostMultiplier;
+                try
+                {
+                    vehicle.driftBoostLevel3ForwardBoost = originalForward * boost;
+                    vehicle.driftBoostLevel3SpeedBoostMultiplier = originalSpeed * boost;
+                    vehicle.OverrideYaw(forward, 0.25f, 3);
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogWarning($"復活したカートにブーストをかけられませんでした: {e.Message}");
+                }
+                finally
+                {
+                    vehicle.driftBoostLevel3ForwardBoost = originalForward;
+                    vehicle.driftBoostLevel3SpeedBoostMultiplier = originalSpeed;
+                }
+            }
+            Plugin.Log.LogInfo($"{SemiFunc.PlayerGetName(player)} のカートに乗れたので、" +
+                               $"{(speed > 0.5f ? $"速さをトップに合わせて({speed:F0} m/s)" : "")}{(boost > 0f ? $"ブースト(×{boost:0.#})をかけました" : "動かしました")}");
+        }
+
+        /// <summary>トップの人(いなければいちばん速い人)のカートの速さ(横方向)。</summary>
+        private static float LeaderSpeed(ArenaRace race, ItemVehicle self)
+        {
+            float Speed(ItemVehicle v)
+            {
+                Vector3 vel = v.rb.linearVelocity;
+                vel.y = 0f;
+                return vel.magnitude;
+            }
+            foreach (PlayerAvatar p in race.placementOrder)
+            {
+                if (p && !p.isDisabled && race.playerVehicleMap.TryGetValue(p, out ItemVehicle v) && v && v != self && v.rb && !v.isFullyDestroyed)
+                {
+                    return Mathf.Min(Speed(v), 60f);
+                }
+            }
+            float best = 0f;
+            foreach (ItemVehicle v in race.playerVehicleMap.Values)
+            {
+                if (v && v != self && v.rb && !v.isFullyDestroyed)
+                {
+                    best = Mathf.Max(best, Speed(v));
+                }
+            }
+            return Mathf.Min(best, 60f);
         }
 
         private static ItemVehicle GiveVehicle(ArenaRace race, PlayerAvatar player, Spot spot)

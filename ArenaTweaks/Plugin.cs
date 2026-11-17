@@ -19,7 +19,7 @@ namespace ArenaTweaks
     {
         public const string PluginGuid = "shunm.ArenaTweaks";
         public const string PluginName = "ArenaTweaks";
-        public const string PluginVersion = "0.1.2";
+        public const string PluginVersion = "0.1.3";
 
         internal static ManualLogSource Log;
         internal static Runner Runner;
@@ -30,11 +30,16 @@ namespace ArenaTweaks
         internal static ConfigEntry<float> ReviveSeconds;
         internal static ConfigEntry<Speaker> SpeakerKind;
         internal static ConfigEntry<float> ArenaReviveHeight;
+        internal static ConfigEntry<float> ArenaReviveSpread;
+        internal static ConfigEntry<float> ArenaProtectSeconds;
         internal static ConfigEntry<float> RaceReviveBehind;
         internal static ConfigEntry<bool> RaceGroundedOnly;
+        internal static ConfigEntry<float> RaceReviveBoost;
+        internal static ConfigEntry<bool> RaceMatchSpeed;
 
         // レースのクラウン
         internal static ConfigEntry<bool> ClownEnabled;
+        internal static ConfigEntry<int> ClownMaxCount;
         internal static ConfigEntry<string> ClownEnemyName;
         internal static ConfigEntry<int> ClownChance;
         internal static ConfigEntry<int> ClownFirstPiece;
@@ -69,15 +74,26 @@ namespace ArenaTweaks
             SpeakerKind = Config.Bind(lives, "読み上げる人", Speaker.Self,
                 "残機とカウントダウンを読み上げる人(Self = 倒れた本人、Host = ホスト、None = 読み上げない)。" +
                 "倒れている人の PC では読み上げが聞こえないので、本人には復活したときの「残り○機」だけが聞こえる");
-            ArenaReviveHeight = Config.Bind(lives, "バトルロワイヤルで復活する高さ", 1.5f,
-                new ConfigDescription("ステージの中央の床から、どれだけ上で復活するか(m)", new AcceptableValueRange<float>(0.5f, 10f)));
+            // 0.1.3 で既定を 1.5 → 6 に変えたので、項目の名前を変えて新しい既定を効かせる
+            ArenaReviveHeight = Config.Bind(lives, "バトルロワイヤルで復活する高さ(m)", 6f,
+                new ConfigDescription("ステージの中央の床から、どれだけ上で復活するか(高いほど、落ちてくる間に狙われにくい)", new AcceptableValueRange<float>(0.5f, 20f)));
+            ArenaReviveSpread = Config.Bind(lives, "バトルロワイヤルで復活する場所のばらつき(m)", 3f,
+                new ConfigDescription("中央からこの距離までの、ランダムな場所で復活する(毎回同じ場所だと待ち伏せされるため。床がなければ中央)", new AcceptableValueRange<float>(0f, 15f)));
+            ArenaProtectSeconds = Config.Bind(lives, "バトルロワイヤルで復活したあと守る秒数", 3f,
+                new ConfigDescription("復活してからこの秒数は、転ばない・減った体力をすぐ戻す(体力は満タンにしてから守る)。一撃で倒れる攻撃は防げない。0 で守らない", new AcceptableValueRange<float>(0f, 15f)));
             RaceReviveBehind = Config.Bind(lives, "レースで復活する位置(後ろ)", 6f,
                 new ConfigDescription("トップの人の何 m 後ろで復活するか", new AcceptableValueRange<float>(1f, 30f)));
             RaceGroundedOnly = Config.Bind(lives, "レースは走っている人の後ろだけ", true,
                 "ON: トップから順に、カートが床に着いている人を探して、その後ろで復活する(ジャンプ中の人の後ろには出ない)");
+            RaceReviveBoost = Config.Bind(lives, "レースで復活したときのブースト", 6f,
+                new ConfigDescription("カートに乗れたら、ドリフトの最大ブースト(レベル 3)をこの倍率でかける(スタートのブーストと同じしくみ)。0 でかけない", new AcceptableValueRange<float>(0f, 20f)));
+            RaceMatchSpeed = Config.Bind(lives, "レースで復活したとき速さをトップに合わせる", true,
+                "ON: カートに乗れたら、カートの速さをトップの人の速さに合わせる(止まった状態から始めると、コースが崩れるのに間に合わないため)");
 
             const string clown = "レースのクラウン";
-            ClownEnabled = Config.Bind(clown, "クラウンを出す", true, "レースのコースに置かれる貴重品の代わりに、クラウンを置く(同時に 1 体まで)");
+            ClownEnabled = Config.Bind(clown, "クラウンを出す", true, "レースのコースに置かれる貴重品の代わりに、クラウンを置く");
+            ClownMaxCount = Config.Bind(clown, "同時に出す数", 3,
+                new ConfigDescription("コースに同時に置くクラウンの数の上限(足場が崩れたクラウンは、先のコースに置き直して使い回す)", new AcceptableValueRange<int>(1, 10)));
             ClownEnemyName = Config.Bind(clown, "敵の名前", "Beamer",
                 "置く敵(ゲームの敵の設定の名前の一部。Beamer = クラウン)。見つからないときは、ログに選べる名前が出る");
             ClownChance = Config.Bind(clown, "置く確率(%)", 35,
