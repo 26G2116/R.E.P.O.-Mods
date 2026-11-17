@@ -68,10 +68,25 @@ namespace FloorRoles
             return lines == null || screen.currentLineIndex >= lines.Count;
         }
 
+        /// <summary>トラックの出発(またはさぼった人の処分)の手続き中か。そのあいだはモニターをさわらない。</summary>
+        internal static bool TruckDeparting()
+        {
+            var screen = TruckScreenText.instance;
+            return screen && (screen.playerChatBoxState == TruckScreenText.PlayerChatBoxState.LockedStartingTruck ||
+                              screen.playerChatBoxState == TruckScreenText.PlayerChatBoxState.LockedDestroySlackers);
+        }
+
+        /// <summary>だれかがトラックのチャットに打っている途中か(そのあいだは書かない)。</summary>
+        internal static bool TruckChatTyping()
+        {
+            var screen = TruckScreenText.instance;
+            return screen && screen.playerChatBoxState == TruckScreenText.PlayerChatBoxState.Typing;
+        }
+
         internal static bool TruckMessage(string text)
         {
             var screen = TruckScreenText.instance;
-            if (!screen || screen.isTyping)
+            if (!screen || screen.isTyping || TruckDeparting())
             {
                 return false;
             }

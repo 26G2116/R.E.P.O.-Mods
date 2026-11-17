@@ -26,9 +26,15 @@ namespace ArenaGrandPrix
             float nextPageAt = 0f;
             while (LevelGenerator.Instance == lobby && SemiFunc.RunIsLobby() && (Tournament.Active || Tournament.ShowFinalResults))
             {
+                if (Departing())
+                {
+                    // 出発の手続き中にモニターをさわると、ゲームの出発のページが止まってトラックが出発しなくなる
+                    Plugin.Log.LogInfo("モニター: トラックが出発するので、書くのをやめます");
+                    yield break;
+                }
                 List<List<string>> pages = Pages();
                 bool due = first ? TruckPageFinished() || waited >= 90f : Time.time >= nextPageAt;
-                if (due && pages.Count > 0)
+                if (due && pages.Count > 0 && !ChatTyping())
                 {
                     page %= pages.Count;
                     if (TruckMessage(Text(pages[page])))
@@ -37,27 +43,18 @@ namespace ArenaGrandPrix
                         page = (page + 1) % pages.Count;
                         nextPageAt = Time.time + Plugin.PageSeconds.Value;
                         first = false;
-                        // 見切れていると古い文章が残って次のページも見えなくなるので、打ち直させて小さい文字で書き直す
+                        // 見切れていたら、小さい文字で書き直す(押し出し用の行で古い文章は消える)。
+                        // 画面を打ち直させる(InitializeTextTyping)と、出発のページが止まるので使わない
                         yield return new WaitForSeconds(1.5f);
                         var screen = TruckScreenText.instance;
-                        if (screen && screen.textMesh && LevelGenerator.Instance == lobby && SemiFunc.RunIsLobby())
+                        if (screen && screen.textMesh && LevelGenerator.Instance == lobby && SemiFunc.RunIsLobby() && !Departing())
                         {
-                            string text = screen.textMesh.text ?? "";
-                            if ((screen.textMesh.isTextTruncated || text.Contains(":</b>")) && lastSize > MinSize)
+                            if (screen.textMesh.isTextTruncated && lastSize > MinSize)
                             {
                                 sizePenalty = Mathf.Max(sizePenalty + 10, Plugin.MonitorTextSize.Value - lastSize + 10);
                                 Plugin.Log.LogWarning($"モニター: 見切れたので、文字を小さくして書き直します(上限 {CurrentMaxSize()}%)");
-                                if (SemiFunc.IsMultiplayer())
-                                {
-                                    screen.photonView.RPC("InitializeTextTypingRPC", Photon.Pun.RpcTarget.All);
-                                }
-                                else
-                                {
-                                    screen.InitializeTextTypingLogic();
-                                }
                                 page = written;
-                                first = true;
-                                waited = 0f;
+                                nextPageAt = 0f;
                                 continue;
                             }
                         }
@@ -68,7 +65,7 @@ namespace ArenaGrandPrix
                         }
                     }
                 }
-                else if (first && waited >= 150f)
+                else if (first && waited >= 150f && !ChatTyping())
                 {
                     yield break;
                 }
@@ -79,6 +76,21 @@ namespace ArenaGrandPrix
         }
 
         private static int CurrentMaxSize() => Mathf.Max(MinSize, Plugin.MonitorTextSize.Value - sizePenalty);
+
+        /// <summary>トラックの出発(またはさぼった人の処分)の手続き中か。</summary>
+        private static bool Departing()
+        {
+            var screen = TruckScreenText.instance;
+            return screen && (screen.playerChatBoxState == TruckScreenText.PlayerChatBoxState.LockedStartingTruck ||
+                              screen.playerChatBoxState == TruckScreenText.PlayerChatBoxState.LockedDestroySlackers);
+        }
+
+        /// <summary>だれかがトラックのチャットに打っている途中か(そのあいだは書かない)。</summary>
+        private static bool ChatTyping()
+        {
+            var screen = TruckScreenText.instance;
+            return screen && screen.playerChatBoxState == TruckScreenText.PlayerChatBoxState.Typing;
+        }
 
         // ---------------------------------------------------------------- ページの中身
 
@@ -177,7 +189,7 @@ namespace ArenaGrandPrix
         private static bool TruckMessage(string text)
         {
             var screen = TruckScreenText.instance;
-            if (!screen || screen.isTyping)
+            if (!screen || screen.isTyping || Departing())
             {
                 return false;
             }

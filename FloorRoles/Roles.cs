@@ -234,6 +234,12 @@ namespace FloorRoles
             monitorPaging = false;
             while (generation == Phase.Generation && SemiFunc.RunIsLobby())
             {
+                if (Net.TruckDeparting())
+                {
+                    // 出発の手続き中にモニターをさわると、ゲームの出発のページが止まってトラックが出発しなくなる
+                    Plugin.Log.LogInfo("モニター: トラックが出発するので、書くのをやめます");
+                    yield break;
+                }
                 bool paging = TraitPagesOn;
                 int request = requestedPage;
                 bool due;
@@ -255,7 +261,7 @@ namespace FloorRoles
                 {
                     target = (page + 1) % 4; // 打ち直しの最中の「次へ」: 打ち直す予定だったページの次
                 }
-                if (due && Net.TruckMessage(MonitorText(PageLines(target), target)))
+                if (due && !Net.TruckChatTyping() && Net.TruckMessage(MonitorText(PageLines(target), target)))
                 {
                     page = target;
                     if (request != NoRequest && requestedPage == request)
@@ -267,34 +273,27 @@ namespace FloorRoles
                     nextPageAt = Time.time + PageSeconds.Value;
                     monitorPaging = paging;
                     first = false;
-                    // 古い文章が消えて、新しいページが枠に収まったかを確かめる。見切れていると、ゲームが古い行を消さなくなり、
-                    // 次のページも見えなくなる。そのときは画面を最初から打ち直させ、文字を小さくして書き直す
+                    // 新しいページが枠に収まったかを確かめる。見切れていたら、小さい文字で書き直す(押し出し用の行で古い文章は消える)。
+                    // 画面を最初から打ち直させる(InitializeTextTyping)と、出発の手続き中なら出発のページが止まるので使わない
                     yield return new WaitForSeconds(1.5f);
                     var screen = TruckScreenText.instance;
-                    if (screen && screen.textMesh && generation == Phase.Generation && SemiFunc.RunIsLobby())
+                    if (screen && screen.textMesh && generation == Phase.Generation && SemiFunc.RunIsLobby() && !Net.TruckDeparting())
                     {
                         string text = screen.textMesh.text ?? "";
                         bool truncated = screen.textMesh.isTextTruncated;
-                        bool oldText = text.Contains(":</b>");
                         Plugin.Log.LogInfo($"モニター(ページ {written} を書いた 1.5 秒後): 数えた行 {screen.textMesh.textInfo.lineCount}、" +
-                                           $"改行 {text.Count(c => c == '\n')}、見切れ {truncated}、古い文章が残っている {oldText}");
-                        if ((truncated || oldText) && lastMonitorSize > MinMonitorSize)
+                                           $"改行 {text.Count(c => c == '\n')}、見切れ {truncated}、はみ出しの設定 {screen.textMesh.overflowMode}");
+                        if (truncated && lastMonitorSize > MinMonitorSize)
                         {
                             // 実際に使った大きさより 10% 小さくなるようにする(測って小さくしていた分も含める)
                             monitorSizePenalty = Mathf.Max(monitorSizePenalty + 10, MonitorTextSize.Value - lastMonitorSize + 10);
-                            Plugin.Log.LogWarning($"モニター: ページ {written} が見切れたので、画面を打ち直させて、文字を小さくして書き直します" +
+                            Plugin.Log.LogWarning($"モニター: ページ {written} が見切れたので、文字を小さくして書き直します" +
                                                   $"(上限 {Mathf.Max(MinMonitorSize, MonitorTextSize.Value - monitorSizePenalty)}%)");
-                            if (SemiFunc.IsMultiplayer())
-                            {
-                                screen.photonView.RPC("InitializeTextTypingRPC", Photon.Pun.RpcTarget.All);
-                            }
-                            else
-                            {
-                                screen.InitializeTextTypingLogic();
-                            }
                             page = written;
-                            first = true;
-                            waited = 0f;
+                            if (requestedPage == NoRequest)
+                            {
+                                requestedPage = written; // すぐ書き直す(その間に頼まれたページがあれば、そちらを書く)
+                            }
                             continue;
                         }
                     }
@@ -303,7 +302,7 @@ namespace FloorRoles
                         yield break;
                     }
                 }
-                else if (first && waited >= 150f)
+                else if (first && waited >= 150f && !Net.TruckChatTyping())
                 {
                     yield break;
                 }
