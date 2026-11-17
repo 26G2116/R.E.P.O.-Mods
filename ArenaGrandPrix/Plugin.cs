@@ -18,7 +18,7 @@ namespace ArenaGrandPrix
     {
         public const string PluginGuid = "shunm.ArenaGrandPrix";
         public const string PluginName = "ArenaGrandPrix";
-        public const string PluginVersion = "0.1.3";
+        public const string PluginVersion = "0.1.4";
 
         internal static ManualLogSource Log;
 
@@ -32,6 +32,7 @@ namespace ArenaGrandPrix
         internal static ConfigEntry<float> PageSeconds;
         internal static ConfigEntry<int> MonitorTextSize;
         internal static ConfigEntry<int> MonitorLineHeight;
+        internal static ConfigEntry<int> MonitorVisibleLines;
 
         private void Awake()
         {
@@ -57,6 +58,9 @@ namespace ArenaGrandPrix
                 new ConfigDescription("モニターに出す順位の文字の大きさの上限(枠に収まらなければ、自動で小さくする)", new AcceptableValueRange<int>(30, 100)));
             MonitorLineHeight = Config.Bind(monitor, "行の高さ(%)", 85,
                 new ConfigDescription("順位の 1 行の高さ(ふつうの大きさの文字の行を 100 とする)", new AcceptableValueRange<int>(40, 150)));
+            MonitorVisibleLines = Config.Bind(monitor, "見える行数", 12,
+                new ConfigDescription("モニターの画面に見える高さを、ふつうの大きさの文字の行数で書く(文字はこの高さの上端に寄せる)。" +
+                                      "上が見切れるなら減らし、上にすき間が空くなら増やす。0 で上端に寄せない(下端のまま)", new AcceptableValueRange<int>(0, 30)));
 
             try
             {

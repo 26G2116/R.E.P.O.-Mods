@@ -192,10 +192,12 @@ namespace ArenaGrandPrix
             int contentLines = lines.Count;
             string diagnosis = "測定できませんでした";
             string padding = "";
+            float visibleHeight = 0f;
             using (var probe = MonitorProbe.Create())
             {
                 if (probe != null)
                 {
+                    probe.LimitToVisible(Plugin.MonitorVisibleLines.Value); // 見える範囲に収まる大きさを選ぶ
                     for (;; size -= 5)
                     {
                         contentLines = probe.CountLines(Format(lines, size));
@@ -211,11 +213,12 @@ namespace ArenaGrandPrix
                     // (書き終わると、押し出し用の行は「12 - 文章の行 - この 1 行」だけ残る)
                     int keep = Mathf.Max(0, 12 - contentLines - 1);
                     string finalText = keep > 0 ? Flush(keep, size) + "\n" + Format(lines, size) : Format(lines, size);
-                    padding = probe.TopPadding(finalText, size, Plugin.MonitorLineHeight.Value, SpareLines);
+                    padding = probe.TopPadding(finalText, size, Plugin.MonitorLineHeight.Value, SpareLines, Plugin.MonitorVisibleLines.Value);
+                    visibleHeight = probe.LastVisibleHeight;
                 }
             }
             lastSize = size;
-            Plugin.Log.LogInfo($"モニター: 文字 {size}%、{contentLines} 行、{(padding.Length > 0 ? "上端寄せ" : "下端のまま")}({diagnosis})");
+            Plugin.Log.LogInfo($"モニター: 文字 {size}%、{contentLines} 行、{(padding.Length > 0 ? $"上端寄せ(見える高さ {visibleHeight:0.##})" : "下端のまま")}({diagnosis})");
             return Flush(12, size) + "\n" + Format(lines, size) + padding;
         }
 
