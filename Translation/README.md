@@ -23,6 +23,7 @@
 - `Endpoint=` を空にして、機械翻訳を使わない(プレイヤー名やチャットを外部に送らない)
 - `Language=ja` / `FromLanguage=en`
 - `EnableIMGUI=True`(LateJoinNow の部屋情報表示に必要)
+- `EnableUIResizing=False`(`[Behaviour]`)… ON だと、XUnity が訳した文のはみ出しの設定を Masking から Truncate に変え、トラックのモニターの古い文章が消えなくなって何も見えなくなる
 
 ## ゲーム中の操作(XUnity の機能)
 - `Alt + T`: 翻訳の ON / OFF(元の英語を確認したいとき)

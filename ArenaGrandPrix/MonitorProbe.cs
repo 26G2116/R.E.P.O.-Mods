@@ -168,6 +168,34 @@ namespace ArenaGrandPrix
             return Mathf.Abs(pitch - expected) <= expected * 0.5f;
         }
 
+        private static bool maskingLogged;
+
+        /// <summary>
+        /// XUnity.AutoTranslator(UI のリサイズ)が、訳した文のはみ出しの設定を Masking から Truncate に変えることがある。
+        /// Truncate だと枠からはみ出した行を行数に数えないので、ゲームの「12 行を超えたら上の行を消す」が止まり、古い文章が残って何も見えなくなる。
+        /// この PC のモニターを Masking に戻す。Masking(か Overflow)にできなければ false。
+        /// </summary>
+        internal static bool EnsureMasking()
+        {
+            var screen = TruckScreenText.instance;
+            var text = screen ? screen.textMesh : null;
+            if (!text)
+            {
+                return false;
+            }
+            if (text.overflowMode == TextOverflowModes.Truncate)
+            {
+                text.overflowMode = TextOverflowModes.Masking;
+                if (!maskingLogged)
+                {
+                    maskingLogged = true;
+                    Plugin.Log.LogWarning("モニターのはみ出しの設定が Truncate になっていたので、Masking に戻しました" +
+                                          "(XUnity.AutoTranslator の UI のリサイズが変えることがあります。XUnity の設定 EnableUIResizing=False を勧めます)");
+                }
+            }
+            return text.overflowMode == TextOverflowModes.Masking || text.overflowMode == TextOverflowModes.Overflow;
+        }
+
         /// <summary>
         /// 文章を枠の上端へ寄せるための、最後に足す見えない 1 行(モニターは下端そろえで、ほかの人の PC の設定は変えられないため、
         /// 文章の下に高さのある見えない行を置いて押し上げる)。finalText は、押し出し用の行が消えたあとの最終的な文章。
@@ -175,7 +203,8 @@ namespace ArenaGrandPrix
         /// </summary>
         internal string TopPadding(string finalText, int size, int lineHeight, int spareLines)
         {
-            if (usableHeight <= 0f)
+            // はみ出しの設定が Truncate のままだと、足した行で古い文章が消えなくなるので、上端寄せをしない
+            if (usableHeight <= 0f || !(source.overflowMode == TextOverflowModes.Masking || source.overflowMode == TextOverflowModes.Overflow))
             {
                 return "";
             }

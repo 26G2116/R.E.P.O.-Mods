@@ -303,6 +303,7 @@ namespace FloorRoles
                     yield break;
                 }
                 waited += 0.25f;
+                MonitorProbe.EnsureMasking(); // XUnity が文を訳すたびに Truncate に戻すことがある
                 yield return new WaitForSeconds(0.25f);
             }
             monitorPaging = false;
@@ -409,6 +410,7 @@ namespace FloorRoles
         private static string MonitorText(List<string> lines, int page)
         {
             // 文字の大きさを決める: 役職の説明が枠に収まる大きさ(設定の大きさから 5% ずつ小さくして探す)
+            MonitorProbe.EnsureMasking();
             int size = Mathf.Max(MinMonitorSize, MonitorTextSize.Value - monitorSizePenalty);
             int contentLines = lines.Count;
             string diagnosis = "測定できませんでした";

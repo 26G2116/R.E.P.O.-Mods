@@ -73,6 +73,7 @@ namespace ArenaGrandPrix
                     yield break;
                 }
                 waited += 0.25f;
+                MonitorProbe.EnsureMasking(); // XUnity が文を訳すたびに Truncate に戻すことがある
                 yield return new WaitForSeconds(0.25f);
             }
         }
@@ -186,6 +187,7 @@ namespace ArenaGrandPrix
 
         private static string Text(List<string> lines)
         {
+            MonitorProbe.EnsureMasking();
             int size = CurrentMaxSize();
             int contentLines = lines.Count;
             string diagnosis = "測定できませんでした";
