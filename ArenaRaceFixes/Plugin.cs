@@ -19,7 +19,7 @@ namespace ArenaRaceFixes
     {
         public const string PluginGuid = "shunm.ArenaRaceFixes";
         public const string PluginName = "ArenaRaceFixes";
-        public const string PluginVersion = "0.3.0";
+        public const string PluginVersion = "0.3.1";
 
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> FixSpawnFix;

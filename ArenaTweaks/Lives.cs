@@ -260,8 +260,49 @@ namespace ArenaTweaks
         /// </summary>
         private static void PlaceHead(PlayerDeathHead head, Vector3 position, Quaternion rotation)
         {
+            head.outsideLevelTimer = 0f;
             head.physGrabObject.Teleport(position, rotation);
             head.physGrabObject.OverrideKinematic(0.8f);
+        }
+
+        /// <summary>
+        /// 頭を復活させる場所に保つ。ゲームは、倒れた人の頭が部屋(レベルの区画)の外に 5 秒あると、トラックの安全な場所
+        /// (アリーナレースではスタートの箱)へ飛ばす。レースのコースは部屋の外なので、その時間を 0 に戻し続ける。
+        /// それでも動いてしまったら(誰かが持つなど)、置き直す。
+        /// </summary>
+        private static IEnumerator HoldHead(PlayerDeathHead head, Vector3 position, Quaternion rotation, float seconds)
+        {
+            float end = Time.time + seconds;
+            int corrections = 0;
+            while (Time.time < end)
+            {
+                if (!head)
+                {
+                    yield break;
+                }
+                head.outsideLevelTimer = 0f;
+                if (Vector3.Distance(head.physGrabObject.transform.position, position) > 1.5f && corrections < 5)
+                {
+                    // 置き直したら、その位置が全員の PC に届くまで待ち直す
+                    PlaceHead(head, position, rotation);
+                    corrections++;
+                    end = Mathf.Max(end, Time.time + seconds);
+                }
+                yield return null;
+            }
+            if (head)
+            {
+                head.outsideLevelTimer = 0f;
+            }
+        }
+
+        /// <summary>ログ: 復活した位置(決めた場所からずれていないか)。</summary>
+        private static void LogRevivePosition(Life l, Vector3 intended)
+        {
+            if (l.Avatar)
+            {
+                Plugin.Log.LogInfo($"{l.Name} の復活した位置 {l.Avatar.transform.position}(決めた場所 {intended} まで {Vector3.Distance(l.Avatar.transform.position, intended):F1} m)");
+            }
         }
 
         /// <summary>復活した人が、決めた場所から離れていたら(頭が動いてしまったなど)、その場所へ動かす。</summary>
@@ -311,7 +352,7 @@ namespace ArenaTweaks
                 yield break;
             }
             PlaceHead(head, spot, Quaternion.identity);
-            yield return new WaitForSeconds(0.5f); // 頭の位置が全員の PC に届くのを待つ
+            yield return HoldHead(head, spot, Quaternion.identity, 0.5f); // 頭の位置が全員の PC に届くのを待つ
             if (!l.Avatar || !l.Avatar.isDisabled || !CanRevive() || Arena.instance != arena)
             {
                 Cancel(l, "復活をやめました");
@@ -323,6 +364,7 @@ namespace ArenaTweaks
             RestoreHead(l);
             Plugin.Log.LogInfo($"{l.Name} が復活しました(残り {l.Left} 機)");
             yield return new WaitForSeconds(0.5f);
+            LogRevivePosition(l, spot);
             Correct(l, spot, l.Avatar ? l.Avatar.transform.rotation : Quaternion.identity, 2.5f, "復活する場所");
             if (l.Avatar && !l.Avatar.isDisabled && l.Avatar.playerHealth)
             {
@@ -412,7 +454,7 @@ namespace ArenaTweaks
                 yield break;
             }
             PlaceHead(head, spot.Position + Vector3.up * 1.2f, spot.Rotation);
-            yield return new WaitForSeconds(0.5f); // 頭の位置が全員の PC に届くのを待つ
+            yield return HoldHead(head, spot.Position + Vector3.up * 1.2f, spot.Rotation, 0.5f); // 頭の位置が全員の PC に届くのを待つ
             if (!l.Avatar || !l.Avatar.isDisabled || !CanRevive() || ArenaRace.instance != race)
             {
                 Cancel(l, "復活をやめました");
@@ -432,6 +474,7 @@ namespace ArenaTweaks
             RestoreHead(l);
             Plugin.Log.LogInfo($"{l.Name} がコース {spot.PieceIndex} で復活しました(残り {l.Left} 機)");
             yield return new WaitForSeconds(0.6f);
+            LogRevivePosition(l, spot.Position);
             // カートに乗れていない(遠くにいる)ときは、カートのところへ動かす
             if (vehicle)
             {
