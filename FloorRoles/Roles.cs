@@ -53,7 +53,6 @@ namespace FloorRoles
         private static ConfigEntry<int> MonitorTextSize;
         private static ConfigEntry<int> MonitorLineHeight;
         private static ConfigEntry<int> MonitorSpareLines;
-        private static ConfigEntry<int> MonitorVisibleLines;
         private static ConfigEntry<bool> RewardDice;
         private static ConfigEntry<bool> KeepRoles;
         private static ConfigEntry<bool> KeptRoleRewards;
@@ -145,10 +144,6 @@ namespace FloorRoles
             MonitorSpareLines = cfg.Bind(Section, "モニターの行数の余裕", 1,
                 new ConfigDescription("役職の説明が枠に収まるか確かめるときに足す余裕の行数。まだ下が見切れるなら増やす(文字が小さくなる)",
                     new AcceptableValueRange<int>(0, 6)));
-            MonitorVisibleLines = cfg.Bind(Section, "モニターの見える行数", 12,
-                new ConfigDescription("モニターの画面に見える高さを、ふつうの大きさの文字の行数で書く(文字はこの高さの上端に寄せる)。" +
-                                      "上が見切れるなら減らし、上にすき間が空くなら増やす。0 で上端に寄せない(下端のまま)",
-                    new AcceptableValueRange<int>(0, 30)));
             RewardCount = cfg.Bind(Section, "報酬の数", 2,
                 new ConfigDescription("報酬ダイスがクリティカル・ファンブル以外のとき(報酬ダイスなしならいつも)、役職の候補からランダムにいくつもらえるか",
                     new AcceptableValueRange<int>(1, 3)));
@@ -418,13 +413,10 @@ namespace FloorRoles
             int size = Mathf.Max(MinMonitorSize, MonitorTextSize.Value - monitorSizePenalty);
             int contentLines = lines.Count;
             string diagnosis = "測定できませんでした";
-            string padding = "";
-            float visibleHeight = 0f;
             using (var probe = MonitorProbe.Create())
             {
                 if (probe != null)
                 {
-                    probe.LimitToVisible(MonitorVisibleLines.Value); // 見える範囲に収まる大きさを選ぶ
                     for (;; size -= 5)
                     {
                         contentLines = probe.CountLines(FormatMonitorLines(lines, size));
@@ -436,17 +428,11 @@ namespace FloorRoles
                             break;
                         }
                     }
-                    // モニターは下端そろえなので、文章の下に見えない行を足して上端へ寄せる
-                    // (書き終わると、押し出し用の行は「12 - 文章の行 - この 1 行」だけ残る)
-                    int keep = Mathf.Max(0, 12 - contentLines - 1);
-                    string finalText = keep > 0 ? FlushLines(keep, size) + "\n" + FormatMonitorLines(lines, size) : FormatMonitorLines(lines, size);
-                    padding = probe.TopPadding(finalText, size, MonitorLineHeight.Value, MonitorSpareLines.Value, MonitorVisibleLines.Value);
-                    visibleHeight = probe.LastVisibleHeight;
                 }
             }
             lastMonitorSize = size;
-            Plugin.Log.LogInfo($"モニター(ページ {page}): 文字 {size}%、{contentLines} 行、{(padding.Length > 0 ? $"上端寄せ(見える高さ {visibleHeight:0.##})" : "下端のまま")}({diagnosis})");
-            return FlushLines(12, size) + "\n" + FormatMonitorLines(lines, size) + padding;
+            Plugin.Log.LogInfo($"モニター(ページ {page}): 文字 {size}%、{contentLines} 行({diagnosis})");
+            return FlushLines(12, size) + "\n" + FormatMonitorLines(lines, size);
         }
 
         private const int MinMonitorSize = 30;

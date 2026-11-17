@@ -18,8 +18,7 @@ namespace FloorRoles
         private readonly GameObject go;
         private readonly TextMeshProUGUI probe;
         private readonly TextMeshProUGUI source;
-        private float usableHeight;
-        private bool visibleKnown;
+        private readonly float usableHeight;
 
         private MonitorProbe(GameObject go, TextMeshProUGUI probe, TextMeshProUGUI source, float usableHeight)
         {
@@ -195,102 +194,6 @@ namespace FloorRoles
                 }
             }
             return text.overflowMode == TextOverflowModes.Masking || text.overflowMode == TextOverflowModes.Overflow;
-        }
-
-        /// <summary>
-        /// 文章を枠の上端へ寄せるための、最後に足す見えない 1 行(モニターは下端そろえで、ほかの人の PC の設定は変えられないため、
-        /// 文章の下に高さのある見えない行を置いて押し上げる)。finalText は、押し出し用の行が消えたあとの最終的な文章。
-        /// 下には、あとから来るゲームのメッセージ用に spareLines 行分のすき間を残す。測れなければ空文字(下端のまま)。
-        /// </summary>
-        internal string TopPadding(string finalText, int size, int lineHeight, int spareLines, int visibleLines)
-        {
-            // はみ出しの設定が Truncate のままだと、足した行で古い文章が消えなくなるので、上端寄せをしない
-            if (visibleLines <= 0 || usableHeight <= 0f || !(source.overflowMode == TextOverflowModes.Masking || source.overflowMode == TextOverflowModes.Overflow))
-            {
-                return "";
-            }
-            float pitch = Pitch(size, ScaledLineHeight(lineHeight, size));
-            float spare = pitch > 0f ? pitch * Mathf.Max(0, spareLines) : 0f;
-            // 文字の枠(RectTransform)は、モニターの画面に見える範囲より上に長い。ゲームが 12 行までしか残さないのは、
-            // 見えるのが下の 12 行ぶんくらいだから。枠の上端まで押し上げると画面の外になって見えなくなるので、
-            // 「ふつうの大きさの文字で visibleLines 行」の高さを見える範囲とみなし、その上端に寄せる
-            // (見える範囲の高さは LimitToVisible で usableHeight に入れてある。測れなかったときは上端寄せをしない)
-            if (!visibleKnown)
-            {
-                return "";
-            }
-            float limit = usableHeight * 0.97f - spare; // ぎりぎりだと見切れ扱いになるので、少し余らせる
-            int lo = 0;
-            int hi = 20000;
-            if (Height(finalText + Pad(lo)) > limit)
-            {
-                return "";
-            }
-            while (hi - lo > 5)
-            {
-                int mid = (lo + hi) / 2;
-                if (Height(finalText + Pad(mid)) <= limit)
-                {
-                    lo = mid;
-                }
-                else
-                {
-                    hi = mid;
-                }
-            }
-            return lo > 0 ? Pad(lo) : "";
-        }
-
-        /// <summary>見える範囲の高さ(ログ用)。</summary>
-        internal float LastVisibleHeight { get; private set; }
-
-        /// <summary>
-        /// 文字の枠(RectTransform)は、モニターの画面に見える範囲より上に長い(ゲームが 12 行までしか残さないのは、見えるのが下の 12 行ぶんくらいだから)。
-        /// 「ふつうの大きさの文字で visibleLines 行」の高さを見える範囲として、文字の大きさの決定と上端寄せの両方に使う。
-        /// 行の間隔が測れなければ、見える範囲は分からないままにする(上端寄せをしない)。
-        /// </summary>
-        internal void LimitToVisible(int visibleLines)
-        {
-            visibleKnown = false;
-            if (visibleLines <= 0)
-            {
-                return;
-            }
-            float pitch = DefaultPitch();
-            if (pitch <= 0f || usableHeight <= 0f)
-            {
-                return;
-            }
-            usableHeight = Mathf.Min(usableHeight, pitch * visibleLines);
-            LastVisibleHeight = usableHeight;
-            visibleKnown = true;
-        }
-
-        /// <summary>タグのない、ふつうの大きさの文字の行の間隔(ゲームのメッセージの行)。測れなければ -1。</summary>
-        private float DefaultPitch()
-        {
-            const int count = 12;
-            if (CountLines(string.Join("\n", System.Linq.Enumerable.Repeat("あ", count))) < count)
-            {
-                return -1f;
-            }
-            var lines = probe.textInfo.lineInfo;
-            return (lines[0].baseline - lines[count - 1].baseline) / (count - 1);
-        }
-
-        private static string Pad(int lineHeight) =>
-            $"<line-height={lineHeight}%>\n<size=1%><color=#00000000>.</color></size></line-height>";
-
-        /// <summary>文章の 1 行目の上から最後の行の下までの高さ。測れなければ 0。</summary>
-        private float Height(string text)
-        {
-            int count = CountLines(text);
-            if (count <= 0)
-            {
-                return 0f;
-            }
-            var lines = probe.textInfo.lineInfo;
-            return lines[0].ascender - lines[count - 1].descender;
         }
 
         /// <summary>ログ用の説明。</summary>

@@ -20,12 +20,12 @@
 ## MOD の一覧
 | MOD | 版 | 内容 | 入れる人 |
 |---|---|---|---|
-| [**FloorRoles**](FloorRoles/Package/README.md) | 0.5.6 | レベルごとに役職を選ぶ。ショップの所持金を個人ごとに分ける | ホストだけ |
+| [**FloorRoles**](FloorRoles/Package/README.md) | 0.5.7 | レベルごとに役職を選ぶ。ショップの所持金を個人ごとに分ける | ホストだけ |
 | [**MonsterTweaks**](MonsterTweaks/Package/README.md) | 0.10.8 | モンスター 27 体を個別に強化する。全モンスター共通の「スタン無効」「移動速度倍率」「出現させる」 | ホストだけ |
 | [**DroneTweaks**](DroneTweaks/Package/README.md) | 0.5.3 | 削除されたドローン・オーブを店に戻し、新しい効果をつける | ホストだけ |
 | [**AIMonsters**](AIMonsters/Package/README.md) | 0.9.0 | Azure OpenAI の AI にローブ・ルーム・クリーンアップクルーを動かさせる。話せる味方のローブを呼べる | ホストだけ |
 | [**LoadProgress**](LoadProgress/Package/README.md) | 0.4.1 | ロードと途中参加の読み込みの進み具合を表示する。止まった途中参加の人にマップを送り直す。入った部屋の様子をログに残す | 見たい人(送り直しはホスト) |
-| [**ArenaGrandPrix**](ArenaGrandPrix/Package/README.md) | 0.1.5 | レースとバトルロワイヤルを交互に遊ぶ大会。順位でポイントをつけ、最後に決勝 | ホストだけ |
+| [**ArenaGrandPrix**](ArenaGrandPrix/Package/README.md) | 0.1.6 | レースとバトルロワイヤルを交互に遊ぶ大会。順位でポイントをつけ、最後に決勝 | ホストだけ |
 | [**ArenaTweaks**](ArenaTweaks/Package/README.md) | 0.1.3 | 実験版: レースのコースにクラウンを置く・残機で復活・バトルロワイヤルのアイテムを調整 | ホストだけ |
 | [**ArenaRaceFixes**](ArenaRaceFixes/Package/README.md) | 0.3.1 | 11 月 5 日の更新で壊れた REPO_JP さんのアリーナレース用 MOD 2 つを直す。レースのスタートを箱の下のコースの上に並べる | ホストだけ |
 | [Translation](Translation/README.md) | — | ほかの作者の MOD の英語を日本語にする翻訳表(XUnity.AutoTranslator 用) | 使いたい人 |
@@ -40,7 +40,7 @@ MOD の名前をクリックすると、それぞれの説明書を開けます�
   - 戦闘「避雷針」: 武器を掲げてチャージすると、次の攻撃が 2 回当たる
   - 特殊「ギャンブラー」: チャットの `/r` のダイスで、回復・お金・自爆が起きる
 - 役職を選ばなかったときは、前の役職を引き継ぐ
-- トラックのモニターに、報酬の一覧と役職特性の説明をページで出す(画面の上から書く。チャットの `/s` で切り替え)
+- トラックのモニターに、報酬の一覧と役職特性の説明をページで出す(チャットの `/s` で切り替え)
 - ショップでは、チームのお金を人数分の金袋に分け、各自の所持金で買い物をする。同じ商品を取り合うと決闘になる
 
 ### MonsterTweaks
