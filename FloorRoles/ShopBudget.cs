@@ -392,8 +392,8 @@ namespace FloorRoles
 
         private static void Rejected(ItemAttributes item, string buyer)
         {
-            // 精算口に置いたままでも、また精算の対象になるようにする(ゲームが 0.5 秒ごとに入れ直す)
-            item.inStartRoom = false;
+            // 精算口に置いたままでも、また精算の対象になる(ゲームが 0.5 秒ごとに「精算口にあるのにリストにない商品」を入れ直す。
+            // 2026-11-18 の更新までは、ゲームの印(inStartRoom)を戻す必要があったが、今はリストにあるかで判定するので不要)
             Plugin.Verbose($"買い物: {item.item.itemName}({item.value}K)は {(buyer ?? "触った人なし")} の所持金 {Get(buyer)}K では買えない");
             if (!Announce.Value || buyer == null)
             {
