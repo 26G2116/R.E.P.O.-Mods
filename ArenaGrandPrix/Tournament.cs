@@ -59,6 +59,13 @@ namespace ArenaGrandPrix
 
         internal static EventKind KindOf(int index)
         {
+            switch (Plugin.Mix.Value)
+            {
+                case EventMix.RaceOnly:
+                    return EventKind.Race;
+                case EventMix.BattleOnly:
+                    return EventKind.Battle;
+            }
             EventKind first = Plugin.FirstEvent.Value;
             return index % 2 == 0 ? first : (first == EventKind.Race ? EventKind.Battle : EventKind.Race);
         }
@@ -225,7 +232,7 @@ namespace ArenaGrandPrix
                     return null; // 大会ではないアリーナ(全滅したときなど)はゲームのまま
                 }
                 FinishEvent();
-                return rm.levelLobby;
+                return AfterEvent(rm);
             }
             if (SemiFunc.RunIsLobby())
             {
@@ -243,6 +250,23 @@ namespace ArenaGrandPrix
                 return Prepare(next.Value);
             }
             return null;
+        }
+
+        /// <summary>
+        /// 試合が終わったあとの行き先。ふつうはトラック(結果を見せる)。
+        /// 最後の試合のあとで「すぐ決勝」なら、トラックに寄らず決勝のバトルロワイヤルへ(アリーナからアリーナへは、ゲームもそのまま移れる)。
+        /// </summary>
+        private static Level AfterEvent(RunManager rm)
+        {
+            if (Active && Plugin.FinalRightAway.Value && NextStage() == Stage.Final)
+            {
+                Level final = Prepare(Stage.Final);
+                if (final)
+                {
+                    return final;
+                }
+            }
+            return rm.levelLobby;
         }
 
         /// <summary>次の試合のレベルを決め、遊んでいる試合にする。</summary>
@@ -300,7 +324,8 @@ namespace ArenaGrandPrix
             {
                 return;
             }
-            Plugin.Log.LogInfo($"大会を始めます(試合 {Plugin.EventCount.Value} 回、決勝 {(Plugin.FinalEnabled.Value ? "あり" : "なし")}、" +
+            Plugin.Log.LogInfo($"大会を始めます(試合 {Plugin.EventCount.Value} 回・{Plugin.Mix.Value}、" +
+                               $"決勝 {(Plugin.FinalEnabled.Value ? (Plugin.FinalRightAway.Value ? "あり(最後の試合のあとすぐ)" : "あり(トラックのあと)") : "なし")}、" +
                                $"参加 {Standings.Count} 人)");
             Net.Speak(host, "アリーナ大会、スタート！");
             if (!GoTo(level))
@@ -332,6 +357,12 @@ namespace ArenaGrandPrix
                 Plugin.Log.LogInfo("飛ばせる試合はありません(アリーナで試合をしている最中だけ使えます)");
                 return;
             }
+            if (RunManager.instance.restarting)
+            {
+                // 大会の状態(決勝の準備など)を変えたあとで移動を断られると、読み込み中の試合が別の試合として数えられてしまう
+                Plugin.Log.LogInfo("いまレベルを切り替えている最中なので、飛ばせません。読み込みが終わってからもう一度打ってください");
+                return;
+            }
             Stage stage = Running.Value;
             Running = null;
             if (stage == Stage.Final)
@@ -347,7 +378,7 @@ namespace ArenaGrandPrix
             }
             Plugin.Log.LogInfo($"{KindName(stage)}をポイントなしで終わらせます");
             Net.Speak(host, "この試合はノーカウント！");
-            GoTo(RunManager.instance.levelLobby);
+            GoTo(stage == Stage.Final ? RunManager.instance.levelLobby : AfterEvent(RunManager.instance));
         }
 
         private static void Abort(string reason)

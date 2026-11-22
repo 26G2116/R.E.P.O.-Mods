@@ -9,7 +9,7 @@
 > - **DroneTweaks** – brings removed drones and orbs back to the shop and gives them new effects (revive, invincibility, valuable repair, item conversion).
 > - **AIMonsters** – an Azure OpenAI model directs Robe, Loom and Cleanup Crew once they spot a player; break a big monster orb while holding it to summon a chatty ally Robe.
 > - **LoadProgress** – shows every player's loading progress, tracks late joiners (the host re-sends map data when they get stuck), and can log what happens in rooms you join.
-> - **ArenaGrandPrix** – an Arena Race / Disposal Arena tournament: the host starts it with `/rg`, races and battles alternate with points shown in the truck, then the top scorers fight for the crown.
+> - **ArenaGrandPrix** – an Arena Race / Disposal Arena tournament: the host starts it with `/rg`, races and battles (alternating, races only, or battles only) award points shown in the truck, then the top scorers fight for the crown.
 > - **ArenaTweaks** – experimental arena tweaks: a stationary clown enemy on the race track, extra lives with countdown revives, and Disposal Arena item tuning.
 > - **ArenaRaceFixes** – fixes REPO_JP's ArenaRaceMultiplayerSpawnFix and ArenaRaceCosmeticBoxTrap after the November 2026 game update, and lines racers up on the track below the start box so large lobbies can start.
 >
@@ -25,7 +25,7 @@
 | [**DroneTweaks**](DroneTweaks/Package/README.md) | 0.5.3 | 削除されたドローン・オーブを店に戻し、新しい効果をつける | ホストだけ |
 | [**AIMonsters**](AIMonsters/Package/README.md) | 0.9.0 | Azure OpenAI の AI にローブ・ルーム・クリーンアップクルーを動かさせる。話せる味方のローブを呼べる | ホストだけ |
 | [**LoadProgress**](LoadProgress/Package/README.md) | 0.4.1 | ロードと途中参加の読み込みの進み具合を表示する。止まった途中参加の人にマップを送り直す。入った部屋の様子をログに残す | 見たい人(送り直しはホスト) |
-| [**ArenaGrandPrix**](ArenaGrandPrix/Package/README.md) | 0.1.6 | レースとバトルロワイヤルを交互に遊ぶ大会。順位でポイントをつけ、最後に決勝 | ホストだけ |
+| [**ArenaGrandPrix**](ArenaGrandPrix/Package/README.md) | 0.1.7 | レースとバトルロワイヤルで遊ぶ大会(交互・レースだけ・バトルだけ)。順位でポイントをつけ、最後に決勝 | ホストだけ |
 | [**ArenaTweaks**](ArenaTweaks/Package/README.md) | 0.1.4 | 実験版: レースのコースにクラウンを置く・残機で復活・バトルロワイヤルのアイテムを調整 | ホストだけ |
 | [**ArenaRaceFixes**](ArenaRaceFixes/Package/README.md) | 0.3.1 | 11 月 5 日の更新で壊れた REPO_JP さんのアリーナレース用 MOD 2 つを直す。レースのスタートを箱の下のコースの上に並べる | ホストだけ |
 | [Translation](Translation/README.md) | — | ほかの作者の MOD の英語を日本語にする翻訳表(XUnity.AutoTranslator 用) | 使いたい人 |
@@ -70,9 +70,9 @@ MOD の名前をクリックすると、それぞれの説明書を開けます�
 - 入った部屋の様子(ステージ名・チャット・ホストの MOD の通信)を自分のログに残す
 
 ### ArenaGrandPrix(アリーナ大会)
-- ホストがチャットに `/rg` と打つと、アリーナレースへ移って大会が始まる
-- 試合(レース・バトルロワイヤルを交互に既定 5 回)ごとに順位でポイントをつけ、トラックのモニターに結果と総合順位を出す
-- 最後は、ポイントがいちばん多い人(同点なら全員)だけのバトルロワイヤルで王冠を取り合う(ほかの人は観戦)
+- ホストがチャットに `/rg` と打つと、最初の試合へ移って大会が始まる
+- 試合(既定はレース・バトルロワイヤルを交互に 5 回。レースだけ・バトルロワイヤルだけにもできる)ごとに順位でポイントをつけ、トラックのモニターに結果と総合順位を出す
+- 最後の試合が終わると、トラックに寄らずに決勝へ。ポイントがいちばん多い人(同点なら全員)だけのバトルロワイヤルで王冠を取り合う(ほかの人は観戦)
 - 試合の移動・順位・モニターはゲーム本来の通信で全員に届くので、参加者は MOD なしで遊べる
 
 ### ArenaTweaks(アリーナ調整・実験版)

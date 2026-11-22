@@ -127,6 +127,33 @@ namespace ArenaGrandPrix
             killTries = 0;
             Plugin.Log.LogInfo($"{Tournament.KindName(stage)}が始まります。参加 {Participants.Count} 人" +
                                (Spectators.Count > 0 ? $"、観戦 {Spectators.Count} 人" : ""));
+            if (stage == Tournament.Stage.Final)
+            {
+                AnnounceFinal(anyFinalist);
+            }
+        }
+
+        /// <summary>
+        /// 決勝に出る人を読み上げる(ホストがしゃべる)。「最後の試合のあとすぐ決勝」では、トラックのモニターで決勝に進む人を見せられないため。
+        /// 観戦になる人は 1 秒後に倒れるので、全員が生きている今のうちに言う。
+        /// </summary>
+        private static void AnnounceFinal(bool anyFinalist)
+        {
+            List<string> names = Participants.Values.Select(p => p.Name).ToList();
+            string text;
+            if (!anyFinalist)
+            {
+                text = "決勝！ 全員で王冠を取り合え！";
+            }
+            else if (names.Count <= 4)
+            {
+                text = $"決勝！ 出場は {string.Join("・", names)}！";
+            }
+            else
+            {
+                text = $"決勝！ {names.Count} 人で王冠を取り合え！";
+            }
+            Net.Speak(PlayerAvatar.instance, text);
         }
 
         /// <summary>決勝に進まなかった人を倒す(観戦になる)。倒れなければ少しあとにもう一度。</summary>

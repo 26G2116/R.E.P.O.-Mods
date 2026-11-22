@@ -18,14 +18,16 @@ namespace ArenaGrandPrix
     {
         public const string PluginGuid = "shunm.ArenaGrandPrix";
         public const string PluginName = "ArenaGrandPrix";
-        public const string PluginVersion = "0.1.6";
+        public const string PluginVersion = "0.1.7";
 
         internal static ManualLogSource Log;
 
         internal static ConfigEntry<string> Command;
         internal static ConfigEntry<int> EventCount;
+        internal static ConfigEntry<EventMix> Mix;
         internal static ConfigEntry<EventKind> FirstEvent;
         internal static ConfigEntry<bool> FinalEnabled;
+        internal static ConfigEntry<bool> FinalRightAway;
         internal static ConfigEntry<string> PointTable;
         internal static ConfigEntry<float> TieSeconds;
         internal static ConfigEntry<bool> HealBeforeEvent;
@@ -40,10 +42,17 @@ namespace ArenaGrandPrix
             Command = Config.Bind(rules, "コマンド", "/rg",
                 "ホストがチャットに打つコマンド。「/rg」で大会を始める、「/rg stop」でやめる、「/rg skip」で今の試合をポイントなしで終わらせる");
             EventCount = Config.Bind(rules, "試合の数", 5,
-                new ConfigDescription("決勝の前に遊ぶ試合(レースとバトルロワイヤルを交互)の数", new AcceptableValueRange<int>(1, 20)));
-            FirstEvent = Config.Bind(rules, "最初の試合", EventKind.Race, "最初に遊ぶ試合(Race = レース、Battle = バトルロワイヤル)。そのあとは交互");
+                new ConfigDescription("決勝の前に遊ぶ試合の数", new AcceptableValueRange<int>(1, 20)));
+            Mix = Config.Bind(rules, "道中の試合", EventMix.Alternate,
+                "決勝の前に遊ぶ試合の種類。Alternate = レースとバトルロワイヤルを交互(「最初の試合」から)、" +
+                "RaceOnly = レースだけ、BattleOnly = バトルロワイヤルだけ");
+            FirstEvent = Config.Bind(rules, "最初の試合", EventKind.Race,
+                "道中の試合が Alternate のとき、最初に遊ぶ試合(Race = レース、Battle = バトルロワイヤル)。そのあとは交互");
             FinalEnabled = Config.Bind(rules, "決勝", true,
                 "試合がすべて終わったら、ポイントがいちばん多い人(同点なら全員)だけでバトルロワイヤルをして王冠を取らせる(ほかの人はすぐ倒れて観戦)");
+            FinalRightAway = Config.Bind(rules, "最後の試合のあとすぐ決勝", true,
+                "最後の試合が終わったら、トラックに寄らず、そのまま決勝のバトルロワイヤルへ移る(決勝に進む人は、決勝の始まりに読み上げる)。" +
+                "OFF なら、トラックで結果と総合順位を見せてから、出発で決勝へ");
             PointTable = Config.Bind(rules, "ポイント表", "",
                 "1 位から順にもらえるポイントをカンマ区切りで書く(例「10,8,6,5,4,3,2,1」、書いていない順位は 0)。空なら「参加人数 - 順位 + 1」(最下位が 1)");
             TieSeconds = Config.Bind(rules, "同着の秒数", 0.5f,
@@ -81,5 +90,12 @@ namespace ArenaGrandPrix
     {
         Race,
         Battle,
+    }
+
+    internal enum EventMix
+    {
+        Alternate,
+        RaceOnly,
+        BattleOnly,
     }
 }
