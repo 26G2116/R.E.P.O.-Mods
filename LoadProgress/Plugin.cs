@@ -10,7 +10,7 @@ namespace LoadProgress
     {
         public const string PluginGuid = "shunm.LoadProgress";
         public const string PluginName = "LoadProgress";
-        public const string PluginVersion = "0.4.1";
+        public const string PluginVersion = "0.4.2";
 
         internal static ManualLogSource Log;
 
@@ -31,6 +31,8 @@ namespace LoadProgress
         internal static ConfigEntry<bool> LateJoinMapForcePass;
         internal static ConfigEntry<float> LateJoinMapForcePassSeconds;
         internal static ConfigEntry<bool> LateJoinReportMap;
+        internal static ConfigEntry<bool> MapRecover;
+        internal static ConfigEntry<float> MapRecoverSeconds;
 
         private void Awake()
         {
@@ -65,6 +67,11 @@ namespace LoadProgress
                 "(ホスト)参加からこの秒数たっても「マップ受信」が終わらなければ、読み込みを先に進めさせる");
             LateJoinReportMap = Config.Bind("LateJoin", "ReportMap", true,
                 "(参加者)自分の読み込みがマップの段階で止まったら、パーツの一覧をログに出し、ホストに報告する");
+            MapRecover = Config.Bind("LateJoin", "MapRecover", true,
+                "(参加者)自分の読み込みがマップの段階で止まったとき、この PC に届いていたのにゲームが処理しなかった「パーツの組み立て方」の合図があれば、" +
+                "それでパーツを組み立てて読み込みを先に進める(ホストから届いた合図をそのまま使うので、ほかの人とマップはずれない)");
+            MapRecoverSeconds = Config.Bind("LateJoin", "MapRecoverSeconds", 5f,
+                new ConfigDescription("(参加者)マップの段階でこの秒数止まったら立て直す(だめなら同じ間隔で最大 3 回)", new AcceptableValueRange<float>(2f, 60f)));
             ObserveEnabled = Config.Bind("Observe", "Enabled", true,
                 "入った部屋の様子をログ(LogOutput.log)に残す: ステージ名、チャット、トラックの画面の文字、部屋のカスタムプロパティ、" +
                 "この PC にない MOD の通信の回数。自分の PC のログに書くだけで、外には送らない(変更はゲーム再起動後に反映)");

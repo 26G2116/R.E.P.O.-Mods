@@ -8,7 +8,7 @@
 > - **MonsterTweaks** – heavy behaviour buffs for 27 monsters, plus per-monster stun immunity and move speed for all 31.
 > - **DroneTweaks** – brings removed drones and orbs back to the shop and gives them new effects (revive, invincibility, valuable repair, item conversion).
 > - **AIMonsters** – an Azure OpenAI model directs Robe, Loom and Cleanup Crew once they spot a player; break a big monster orb while holding it to summon a chatty ally Robe.
-> - **LoadProgress** – shows every player's loading progress, tracks late joiners (the host re-sends map data when they get stuck), and can log what happens in rooms you join.
+> - **LoadProgress** – shows every player's loading progress, tracks late joiners (the host re-sends map data when they get stuck), recovers your own load when it stalls at the map stage, and can log what happens in rooms you join.
 > - **ArenaGrandPrix** – an Arena Race / Disposal Arena tournament: the host starts it with `/rg`, races and battles (alternating, races only, or battles only) award points shown in the truck, then the top scorers fight for the crown.
 > - **ArenaTweaks** – experimental arena tweaks: a stationary clown enemy on the race track, extra lives with countdown revives, and Disposal Arena item tuning.
 > - **ArenaRaceFixes** – fixes REPO_JP's ArenaRaceMultiplayerSpawnFix and ArenaRaceCosmeticBoxTrap after the November 2026 game update, and lines racers up on the track below the start box so large lobbies can start.
@@ -24,7 +24,7 @@
 | [**MonsterTweaks**](MonsterTweaks/Package/README.md) | 0.10.8 | モンスター 27 体を個別に強化する。全モンスター共通の「スタン無効」「移動速度倍率」「出現させる」 | ホストだけ |
 | [**DroneTweaks**](DroneTweaks/Package/README.md) | 0.5.3 | 削除されたドローン・オーブを店に戻し、新しい効果をつける | ホストだけ |
 | [**AIMonsters**](AIMonsters/Package/README.md) | 0.9.0 | Azure OpenAI の AI にローブ・ルーム・クリーンアップクルーを動かさせる。話せる味方のローブを呼べる | ホストだけ |
-| [**LoadProgress**](LoadProgress/Package/README.md) | 0.4.1 | ロードと途中参加の読み込みの進み具合を表示する。止まった途中参加の人にマップを送り直す。入った部屋の様子をログに残す | 見たい人(送り直しはホスト) |
+| [**LoadProgress**](LoadProgress/Package/README.md) | 0.4.2 | ロードと途中参加の読み込みの進み具合を表示する。止まった途中参加の人にマップを送り直す。自分の読み込みがマップで止まったら立て直す。入った部屋の様子をログに残す | 見たい人(送り直しはホスト) |
 | [**ArenaGrandPrix**](ArenaGrandPrix/Package/README.md) | 0.1.7 | レースとバトルロワイヤルで遊ぶ大会(交互・レースだけ・バトルだけ)。順位でポイントをつけ、最後に決勝 | ホストだけ |
 | [**ArenaTweaks**](ArenaTweaks/Package/README.md) | 0.1.4 | 実験版: レースのコースにクラウンを置く・残機で復活・バトルロワイヤルのアイテムを調整 | ホストだけ |
 | [**ArenaRaceFixes**](ArenaRaceFixes/Package/README.md) | 0.3.1 | 11 月 5 日の更新で壊れた REPO_JP さんのアリーナレース用 MOD 2 つを直す。レースのスタートを箱の下のコースの上に並べる | ホストだけ |
@@ -67,6 +67,7 @@ MOD の名前をクリックすると、それぞれの説明書を開けます�
 - レベルの切り替わりで、全員のロードの進み具合を 10 段階で表示する
 - レベルの途中で入ってきた人(LateJoinNow などの途中参加 MOD)の読み込みを 7 段階で表示し、止まったら知らせる
 - 途中参加の人が「マップ受信」で止まったら、ホストがマップの情報を送り直す
+- 自分の読み込みが「マップ受信」で止まったら、自分の PC に届いていた合図でマップを組み立てて先に進める
 - 入った部屋の様子(ステージ名・チャット・ホストの MOD の通信)を自分のログに残す
 
 ### ArenaGrandPrix(アリーナ大会)
