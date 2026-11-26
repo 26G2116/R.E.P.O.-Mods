@@ -16,6 +16,11 @@ namespace ArenaTweaks
         Shield,
         Gravity,
         Rugrat,
+        Clown,
+        Defib,
+        BoostJump,
+        PhotonBlaster,
+        MonsterSummon,
     }
 
     /// <summary>
@@ -26,7 +31,11 @@ namespace ArenaTweaks
     /// </summary>
     internal static class RaceItems
     {
-        internal static readonly RaceItem[] All = { RaceItem.Grenade, RaceItem.SpeedUp, RaceItem.Shield, RaceItem.Gravity, RaceItem.Rugrat };
+        internal static readonly RaceItem[] All =
+        {
+            RaceItem.Grenade, RaceItem.SpeedUp, RaceItem.Shield, RaceItem.Gravity, RaceItem.Rugrat,
+            RaceItem.Clown, RaceItem.Defib, RaceItem.BoostJump, RaceItem.PhotonBlaster, RaceItem.MonsterSummon,
+        };
 
         internal static ConfigEntry<bool> Enabled;
         internal static ConfigEntry<int> RankMinPlayers;
@@ -51,6 +60,16 @@ namespace ArenaTweaks
                     return "グラビティ";
                 case RaceItem.Rugrat:
                     return "ラグラット";
+                case RaceItem.Clown:
+                    return "クラウン";
+                case RaceItem.Defib:
+                    return "デフィブリレーター";
+                case RaceItem.BoostJump:
+                    return "ブーストジャンプ";
+                case RaceItem.PhotonBlaster:
+                    return "フォトンブラスター";
+                case RaceItem.MonsterSummon:
+                    return "モンスター召喚";
                 default:
                     return "なし";
             }
@@ -74,6 +93,11 @@ namespace ArenaTweaks
             BindWeights(config, weights, RaceItem.Shield, 0, 20, 20);
             BindWeights(config, weights, RaceItem.Gravity, 0, 15, 25);
             BindWeights(config, weights, RaceItem.Rugrat, 0, 15, 20);
+            BindWeights(config, weights, RaceItem.Clown, 0, 15, 15);
+            BindWeights(config, weights, RaceItem.Defib, 0, 3, 10);
+            BindWeights(config, weights, RaceItem.BoostJump, 0, 10, 30);
+            BindWeights(config, weights, RaceItem.PhotonBlaster, 0, 15, 10);
+            BindWeights(config, weights, RaceItem.MonsterSummon, 0, 15, 10);
         }
 
         private static void BindWeights(ConfigFile config, string section, RaceItem item, int top, int mid, int last)
@@ -99,8 +123,11 @@ namespace ArenaTweaks
             sceneKey = race;
             Held.Clear();
             ItemEffects.Reset();
+            ItemExtras.Reset();
             ItemBoxes.Reset();
             RaceRugrat.Reset();
+            RaceClownBuddy.Reset();
+            EnemyTools.Reset();
             if (race)
             {
                 RaceEnvironment.OnRaceStart();
@@ -131,7 +158,9 @@ namespace ArenaTweaks
             }
             ItemBoxes.Update(race);
             ItemEffects.Update(race);
+            ItemExtras.Update(race);
             RaceRugrat.Update(race);
+            RaceClownBuddy.Update(race);
         }
 
         internal static void FixedUpdate()
@@ -141,6 +170,7 @@ namespace ArenaTweaks
             {
                 ItemEffects.FixedUpdate(race);
                 RaceRugrat.FixedUpdate();
+                RaceClownBuddy.FixedUpdate();
             }
         }
 
@@ -148,7 +178,9 @@ namespace ArenaTweaks
         {
             ItemBoxes.RemoveAll();
             ItemEffects.RemoveAll();
+            ItemExtras.RemoveAll();
             RaceRugrat.RemoveAll();
+            RaceClownBuddy.RemoveAll();
             Held.Clear();
             RaceEnvironment.OnRaceEnd();
         }
@@ -162,8 +194,14 @@ namespace ArenaTweaks
             {
                 case RaceItem.Rugrat:
                     return !RaceRugrat.Unavailable;
+                case RaceItem.Clown:
+                    return !RaceClownBuddy.Unavailable;
+                case RaceItem.MonsterSummon:
+                    return !RaceClown.Unavailable;
                 case RaceItem.Grenade:
                     return RaceObjects.FindItem("Item Grenade Explosive");
+                case RaceItem.PhotonBlaster:
+                    return RaceObjects.FindItem("Item Gun Laser");
                 default:
                     return true;
             }
@@ -328,13 +366,23 @@ namespace ArenaTweaks
                 case RaceItem.Grenade:
                     return ItemEffects.Grenade(player, vehicle);
                 case RaceItem.SpeedUp:
-                    return ItemEffects.SpeedUp(vehicle);
+                    return ItemEffects.SpeedUp(player, vehicle);
                 case RaceItem.Shield:
                     return ItemEffects.Shield(vehicle);
                 case RaceItem.Gravity:
                     return ItemEffects.Gravity(vehicle);
                 case RaceItem.Rugrat:
                     return RaceRugrat.Summon(race, player, vehicle);
+                case RaceItem.Clown:
+                    return RaceClownBuddy.Summon(race, player, vehicle);
+                case RaceItem.Defib:
+                    return ItemExtras.Defib(player, vehicle);
+                case RaceItem.BoostJump:
+                    return ItemExtras.BoostJump(player, vehicle);
+                case RaceItem.PhotonBlaster:
+                    return ItemExtras.PhotonBlaster(player, vehicle);
+                case RaceItem.MonsterSummon:
+                    return ItemExtras.MonsterSummon(race, player, vehicle);
                 default:
                     return false;
             }

@@ -28,6 +28,7 @@ namespace ArenaTweaks
             public float PlacedAt;
             public bool LastSpawned;
             public EnemyBeamer.State? LastBeamerState;
+            public bool Summoned;
         }
 
         private static Object sceneKey;
@@ -51,15 +52,24 @@ namespace ArenaTweaks
         internal static void Update()
         {
             ArenaRace race = ArenaRace.instance;
-            if (!Plugin.ClownEnabled.Value || !race)
+            if (!race)
             {
                 return;
             }
-            EnsureScene(race);
+            EnsureScene(race); // 自動で置かない設定でも、モンスター召喚のクラウンは見回る
+            if (Clowns.Count == 0)
+            {
+                return;
+            }
             Clowns.RemoveAll(c => !c.Parent && c.Wanted == null && Time.time - c.PlacedAt > 15f); // 消えてしまったもの
             foreach (Clown c in Clowns)
             {
                 LogState(c);
+                // 出したばかりの敵は、ゲームが 2〜5 秒隠しておく。置いた場所にすぐ出てこさせる(足場が崩れる前に)
+                if (c.Parent && c.Wanted != null && !c.Parent.Spawned && Time.time - c.PlacedAt < 8f && c.Parent.DespawnedTimer > 0.4f)
+                {
+                    c.Parent.DespawnedTimer = 0.3f;
+                }
                 if (!c.Parent || c.Wanted == null)
                 {
                     continue;
@@ -161,8 +171,14 @@ namespace ArenaTweaks
             {
                 return false;
             }
+            // 自動で置く分の上限(モンスター召喚で増えたクラウンを使い回しても、この数は超えない)
+            int autoLimit = RaceEnvironment.ClownMax(Plugin.ClownMaxCount.Value);
+            if (Clowns.Count(c => c.Parent && c.Wanted != null && !c.Summoned) >= autoLimit)
+            {
+                return false;
+            }
             Clown reuse = Clowns.FirstOrDefault(IsFree);
-            bool canAdd = Clowns.Count(c => c.Parent) < RaceEnvironment.ClownMax(Plugin.ClownMaxCount.Value);
+            bool canAdd = Clowns.Count(c => c.Parent) < autoLimit;
             if (reuse == null && !canAdd)
             {
                 return false;
@@ -176,11 +192,18 @@ namespace ArenaTweaks
             {
                 position = hit.point;
             }
+            return Place(reuse, position, piece, $"同時に {autoLimit} 体まで", false);
+        }
+
+        /// <summary>隠れているクラウンを置き直すか、新しく出す。</summary>
+        private static bool Place(Clown reuse, Vector3 position, ArenaRaceTrackPiece piece, string note, bool summoned)
+        {
             if (reuse != null)
             {
                 reuse.Wanted = position;
                 reuse.Piece = piece;
                 reuse.PlacedAt = Time.time;
+                reuse.Summoned = summoned;
                 // 隠れているなら、すぐ出てこさせる(出てくるときに、この場所へ動かす)
                 if (reuse.Parent.Spawned)
                 {
@@ -190,18 +213,46 @@ namespace ArenaTweaks
                 {
                     reuse.Parent.DespawnedTimer = 0.3f;
                 }
-                Plugin.Log.LogInfo($"クラウン {reuse.Number} をコース {piece.pieceIndex} に置き直します");
+                Plugin.Log.LogInfo($"クラウン {reuse.Number} をコース {piece.pieceIndex} に置き直します({note})");
                 return true;
             }
-            var clown = new Clown { Number = Clowns.Count + 1, Wanted = position, Piece = piece, PlacedAt = Time.time };
+            var clown = new Clown { Number = Clowns.Count + 1, Wanted = position, Piece = piece, PlacedAt = Time.time, Summoned = summoned };
             if (!Spawn(clown, position))
             {
                 return false;
             }
             Clowns.Add(clown);
-            Plugin.Log.LogInfo($"クラウン {clown.Number} をコース {piece.pieceIndex} に置きました(同時に {RaceEnvironment.ClownMax(Plugin.ClownMaxCount.Value)} 体まで)");
+            Plugin.Log.LogInfo($"クラウン {clown.Number} をコース {piece.pieceIndex} に置きました({note})");
             return true;
         }
+
+        /// <summary>
+        /// アイテム「モンスター召喚」: コースのこの場所にクラウンを置く(置く確率は使わない)。
+        /// 数の上限は、コースに置く分の上限に、召喚で増やせる数を足したもの。
+        /// </summary>
+        internal static bool PlaceSummoned(Vector3 position, ArenaRaceTrackPiece piece)
+        {
+            ArenaRace race = ArenaRace.instance;
+            if (!race || !piece || !SemiFunc.IsMasterClientOrSingleplayer())
+            {
+                return false;
+            }
+            EnsureScene(race);
+            if (unavailable)
+            {
+                return false;
+            }
+            int limit = RaceEnvironment.ClownMax(Plugin.ClownMaxCount.Value) + ItemExtras.SummonExtraClowns.Value;
+            Clown reuse = Clowns.FirstOrDefault(IsFree);
+            if (reuse == null && Clowns.Count(c => c.Parent) >= limit)
+            {
+                return false;
+            }
+            return Place(reuse, position, piece, "モンスター召喚", true);
+        }
+
+        /// <summary>このレースではクラウンを出せない(敵が見つからない)。</summary>
+        internal static bool Unavailable => unavailable;
 
         private static Clown Find(Enemy enemy) =>
             enemy ? Clowns.FirstOrDefault(c => c.Parent && enemy.EnemyParent == c.Parent) : null;
@@ -428,6 +479,19 @@ namespace ArenaTweaks
     {
         private static bool Prefix(Enemy enemy, ref bool __result)
         {
+            if (RaceClownBuddy.IsOurs(enemy))
+            {
+                try
+                {
+                    __result = RaceClownBuddy.OnEnemySpawn(enemy);
+                    return false;
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogError($"カートの上のクラウンが出てくるところでエラー: {e}");
+                    return true;
+                }
+            }
             if (RaceRugrat.IsOurs(enemy))
             {
                 try

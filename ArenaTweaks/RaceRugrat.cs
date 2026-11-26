@@ -166,6 +166,7 @@ namespace ArenaTweaks
             {
                 rat.Parent.DespawnedTimer = 0.1f; // すぐ出てこさせる(出てくるときに、カートの上へ動かす)
             }
+            EnemyTools.SetInvulnerable(rat.Parent, true);
             Plugin.Log.LogInfo($"ラグラット {rat.Number} を {SemiFunc.PlayerGetName(owner)} の上に呼びました(ドラム缶 {rat.ThrowsLeft} 回)");
             return true;
         }
@@ -175,45 +176,11 @@ namespace ArenaTweaks
 
         private static bool Spawn(Rat rat, Vector3 position)
         {
-            if (!LevelGenerator.Instance || !LevelGenerator.Instance.EnemyParent || !EnemyDirector.instance)
-            {
-                Plugin.Log.LogWarning("このレースでは敵を出せませんでした(敵の入れ物がありません)。ラグラットは使えません");
-                unavailable = true;
-                return false;
-            }
-            EnemySetup setup = RaceClown.FindSetup(EnemyName.Value);
-            PrefabRef prefab = setup && setup.spawnObjects != null
-                ? setup.spawnObjects.FirstOrDefault(p => p != null && p.Prefab && p.Prefab.GetComponent<EnemyParent>())
-                : null;
-            if (prefab == null)
-            {
-                Plugin.Log.LogWarning("ラグラットの敵の設定が見つからないので、ラグラットは使えません");
-                unavailable = true;
-                return false;
-            }
-            GameObject obj;
-            try
-            {
-                obj = SemiFunc.IsMultiplayer()
-                    ? PhotonNetwork.InstantiateRoomObject(prefab.ResourcePath, position, Quaternion.identity, 0, EnemyFloaterHalloweenState.SpawnData(prefab))
-                    : Object.Instantiate(prefab.Prefab, position, Quaternion.identity);
-            }
-            catch (Exception e)
-            {
-                Plugin.Log.LogError($"ラグラットを出せませんでした({prefab.ResourcePath}): {e}");
-                unavailable = true;
-                return false;
-            }
-            EnemyParent parent = obj ? obj.GetComponent<EnemyParent>() : null;
+            EnemyParent parent = EnemyTools.Spawn(EnemyName.Value, position, "ラグラット");
             if (!parent)
             {
+                unavailable = true;
                 return false;
-            }
-            parent.SetupDone = true;
-            Enemy enemy = obj.GetComponentInChildren<Enemy>();
-            if (enemy)
-            {
-                enemy.EnemyTeleported(position);
             }
             rat.Parent = parent;
             return true;
@@ -231,13 +198,7 @@ namespace ArenaTweaks
             }
             enemy.EnemyTeleported(Above(rat.Vehicle));
             enemy.EnemyParent.firstSpawnPointUsed = true;
-            foreach (PlayerAvatar player in SemiFunc.PlayerGetAll())
-            {
-                if (player && player.photonView)
-                {
-                    enemy.PlayerAdded(player.photonView.ViewID);
-                }
-            }
+            EnemyTools.AddPlayers(enemy);
             return true;
         }
 
@@ -259,11 +220,8 @@ namespace ArenaTweaks
                 {
                     enemy.Rigidbody.gravity = rat.OriginalGravity;
                 }
-                if (rat.Parent.Spawned)
-                {
-                    rat.Parent.Despawn();
-                }
-                rat.Parent.DespawnedTimer = 9999f;
+                EnemyTools.SetInvulnerable(rat.Parent, false);
+                EnemyTools.Hide(rat.Parent);
             }
             Plugin.Log.LogInfo($"ラグラット {rat.Number} を隠しました({reason})");
         }
@@ -476,33 +434,8 @@ namespace ArenaTweaks
                 {
                     continue;
                 }
-                EnemyRigidbody body = enemy.Rigidbody;
                 Vector3 carry = rat.Vehicle.rb.linearVelocity;
-                Vector3 target = Above(rat.Vehicle);
-                if (enemy.HasNavMeshAgent && enemy.NavMeshAgent)
-                {
-                    enemy.NavMeshAgent.Disable(0.5f); // 歩く道がないので、道に戻そうとしないように
-                }
-                body.gravity = false;
-                // ゲームは体を「ついていく目標」(敵の本体の子)へ引き寄せるので、目標がカートの上に来るように本体を動かす
-                if (body.followTarget)
-                {
-                    enemy.transform.position += target - body.followTarget.position;
-                }
-                Rigidbody rb = body.rb;
-                if (!rb.isKinematic)
-                {
-                    Vector3 offset = target - rb.position;
-                    if (offset.magnitude > 6f)
-                    {
-                        enemy.EnemyTeleported(enemy.transform.position);
-                    }
-                    else
-                    {
-                        rb.linearVelocity = carry + offset * 10f;
-                        rb.angularVelocity *= 0.5f;
-                    }
-                }
+                EnemyTools.FloatAt(enemy, Above(rat.Vehicle), carry);
                 // ドラム缶を手元に(ゲームの持ち方はカートの速さに追いつけず落としてしまうので、こちらで持たせる)
                 EnemyValuableThrower thrower = enemy.GetComponent<EnemyValuableThrower>();
                 PhysGrabObject barrel = rat.Barrel;
@@ -810,22 +743,6 @@ namespace ArenaTweaks
                     }
                 }
                 return false;
-            }
-        }
-
-        /// <summary>呼んだラグラットは倒れない(ドラム缶の爆発に巻き込まれても)。</summary>
-        [HarmonyPatch(typeof(EnemyHealth), nameof(EnemyHealth.Hurt))]
-        private static class HurtPatch
-        {
-            private static bool Prefix(EnemyHealth __instance)
-            {
-                if (!SemiFunc.IsMasterClientOrSingleplayer() || !__instance)
-                {
-                    return true;
-                }
-                Enemy enemy = __instance.GetComponent<Enemy>() ?? __instance.GetComponentInParent<Enemy>();
-                Rat rat = Find(enemy);
-                return rat == null || !rat.Busy;
             }
         }
     }

@@ -22,7 +22,7 @@ namespace ArenaTweaks
     {
         public const string PluginGuid = "shunm.ArenaTweaks";
         public const string PluginName = "ArenaTweaks";
-        public const string PluginVersion = "0.2.0";
+        public const string PluginVersion = "0.3.0";
 
         internal static ManualLogSource Log;
         internal static Runner Runner;
@@ -126,6 +126,8 @@ namespace ArenaTweaks
             ItemBoxes.Bind(Config);
             ItemEffects.Bind(Config);
             RaceRugrat.Bind(Config);
+            RaceClownBuddy.Bind(Config);
+            ItemExtras.Bind(Config);
             RaceEnvironment.Bind(Config);
 
             SoloArena = Config.Bind("テスト", "一人でバトルロワイヤルを試す", false,

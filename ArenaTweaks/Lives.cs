@@ -47,7 +47,30 @@ namespace ArenaTweaks
         private static bool arenaSpotLogged;
         private static readonly Dictionary<string, Life> All = new Dictionary<string, Life>();
 
-        private static int MaxLives => isRace ? Plugin.RaceLives.Value : Plugin.ArenaLives.Value;
+        private static int MaxLives => isRace ? Plugin.RaceLives.Value + RaceEnvironment.ExtraLives : Plugin.ArenaLives.Value;
+
+        /// <summary>このアリーナで、アイテム(デフィブリレーター)で残機をもらった人がいる(残機の設定が 0 でも数える)。</summary>
+        private static bool bonusGiven;
+
+        private static bool LivesOn => MaxLives > 0 || bonusGiven;
+
+        /// <summary>残機を足す(アイテム「デフィブリレーター」)。足したあとの残機を返す(足せなければ -1)。</summary>
+        internal static int AddLife(PlayerAvatar player, int count)
+        {
+            if (!player || string.IsNullOrEmpty(player.steamID) || !EnsureScene())
+            {
+                return -1;
+            }
+            if (!All.TryGetValue(player.steamID, out Life l))
+            {
+                l = new Life { Left = Mathf.Max(0, MaxLives), Avatar = player, Name = SemiFunc.PlayerGetName(player) ?? player.steamID, SeenAlive = true };
+                All[player.steamID] = l;
+            }
+            l.Left += count;
+            bonusGiven = true;
+            Plugin.Log.LogInfo($"{l.Name} の残機を +{count} しました(残り {l.Left} 機)");
+            return l.Left;
+        }
 
         /// <summary>今のアリーナで、復活を待っている人がいるか。</summary>
         internal static bool AnyPending
@@ -72,7 +95,7 @@ namespace ArenaTweaks
         /// <summary>Runner から毎フレーム。</summary>
         internal static void Update()
         {
-            if (!EnsureScene() || MaxLives <= 0)
+            if (!EnsureScene() || !LivesOn)
             {
                 return;
             }
@@ -111,7 +134,7 @@ namespace ArenaTweaks
         /// <summary>倒れた人を見つける(ゲームの判定より先に呼ぶ。復活を待つ人を、脱落として数えさせないため)。</summary>
         internal static void DetectDeaths()
         {
-            if (!EnsureScene() || MaxLives <= 0)
+            if (!EnsureScene() || !LivesOn)
             {
                 return;
             }
@@ -177,7 +200,12 @@ namespace ArenaTweaks
             {
                 sceneKey = key;
                 isRace = key is ArenaRace;
+                if (isRace)
+                {
+                    RaceItems.EnsureScene(); // 先に「このレースの環境」(残機 +2 など)を決める
+                }
                 All.Clear();
+                bonusGiven = false;
                 arenaCenter = null;
                 arenaSpotLogged = false;
                 missLogs = 0;
@@ -762,7 +790,7 @@ namespace ArenaTweaks
             return false;
         }
 
-        private static Vector3 TrackForward(ArenaRace race, ItemVehicle vehicle)
+        internal static Vector3 TrackForward(ArenaRace race, ItemVehicle vehicle)
         {
             if (race.vehicleCurrentPiece.TryGetValue(vehicle, out int index) && race.cachedPieceEndForwards.TryGetValue(index, out Vector3 f))
             {
@@ -777,7 +805,7 @@ namespace ArenaTweaks
             return v.sqrMagnitude > 0.01f ? v.normalized : Vector3.forward;
         }
 
-        private static bool PieceSafe(ArenaRaceTrackPiece piece, float minSeconds) =>
+        internal static bool PieceSafe(ArenaRaceTrackPiece piece, float minSeconds) =>
             piece && !piece.plunging && (!piece.countdownStarted || piece.countdownTimer >= minSeconds);
 
         private static int missLogs;
@@ -786,7 +814,7 @@ namespace ArenaTweaks
         /// 真下にあるコースの床(物やプレイヤーは飛ばす。ほかの物に当たったら失敗)。
         /// 床の当たり判定がコースの部品の子でないこともあるので、当たった点がコースの部品の範囲にあれば、その部品の床とみなす。
         /// </summary>
-        private static bool FindTrack(ArenaRace race, Vector3 origin, out Vector3 point, out ArenaRaceTrackPiece piece, float distance = 14f)
+        internal static bool FindTrack(ArenaRace race, Vector3 origin, out Vector3 point, out ArenaRaceTrackPiece piece, float distance = 14f)
         {
             point = default;
             piece = null;

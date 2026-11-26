@@ -149,7 +149,7 @@ namespace ArenaTweaks
             }
         }
 
-        internal static bool SpeedUp(ItemVehicle vehicle)
+        internal static bool SpeedUp(PlayerAvatar player, ItemVehicle vehicle, string visual = "Item Upgrade Player Sprint Speed")
         {
             Vector3 forward = Flat(vehicle.transform.forward);
             float power = SpeedUpPower.Value;
@@ -167,7 +167,8 @@ namespace ArenaTweaks
                 vehicle.driftBoostLevel3ForwardBoost = originalForward;
                 vehicle.driftBoostLevel3SpeedBoostMultiplier = originalSpeed;
             }
-            ShowVisual(vehicle, "Item Upgrade Player Sprint Speed", SpeedUpVisualSeconds.Value);
+            ShowVisual(vehicle, visual, SpeedUpVisualSeconds.Value);
+            ItemExtras.OnBoost(player, vehicle); // 「加速で自爆」の環境
             return true;
         }
 
@@ -192,19 +193,40 @@ namespace ArenaTweaks
             return true;
         }
 
-        private static void ShowVisual(ItemVehicle vehicle, string assetName, float seconds)
+        internal static void ShowVisual(ItemVehicle vehicle, string assetName, float seconds)
         {
             Item item = RaceObjects.FindItem(assetName);
-            if (!item || !vehicle.rb)
+            if (!item || !vehicle || !vehicle.rb)
             {
                 return;
             }
             Vector3 position = vehicle.rb.worldCenterOfMass + Vector3.up * VisualHeight.Value;
             GameObject obj = RaceObjects.SpawnItem(item, position, vehicle.transform.rotation, 1f, decoration: true);
+            AddVisual(vehicle, obj, seconds);
+        }
+
+        /// <summary>アイテム以外の物(貴重品など)を見た目として浮かべる。</summary>
+        internal static void ShowPrefab(ItemVehicle vehicle, PrefabRef prefab, float seconds)
+        {
+            if (prefab == null || !vehicle || !vehicle.rb)
+            {
+                return;
+            }
+            Vector3 position = vehicle.rb.worldCenterOfMass + Vector3.up * VisualHeight.Value;
+            GameObject obj = RaceObjects.SpawnPrefab(prefab, position, vehicle.transform.rotation, decoration: true);
+            AddVisual(vehicle, obj, seconds);
+        }
+
+        private static void AddVisual(ItemVehicle vehicle, GameObject obj, float seconds)
+        {
             var grab = obj ? obj.GetComponent<PhysGrabObject>() : null;
             if (grab)
             {
                 Visuals.Add(new Effect { Vehicle = vehicle, Until = Time.time + seconds, Visual = grab });
+            }
+            else if (obj)
+            {
+                Plugin.Log.LogWarning($"見た目の物「{obj.name}」は動かせない物なので、すぐ消えません");
             }
         }
 

@@ -57,6 +57,114 @@ namespace ArenaTweaks
             return found;
         }
 
+        private static readonly Dictionary<string, PrefabRef> ValuableCache = new Dictionary<string, PrefabRef>();
+
+        /// <summary>
+        /// 貴重品(例: 人類美術館の卵、魔法学校のウィザードクリスタル)を、レベルの貴重品の一覧から探す。
+        /// 名前で当たりを付けてから、付いている部品(T)で確かめる。
+        /// </summary>
+        internal static PrefabRef FindValuable<T>(string nameHint) where T : Component
+        {
+            string key = typeof(T).Name + "/" + nameHint;
+            if (ValuableCache.TryGetValue(key, out PrefabRef cached))
+            {
+                return cached;
+            }
+            PrefabRef found = null;
+            if (RunManager.instance)
+            {
+                foreach (bool useHint in new[] { true, false })
+                {
+                    foreach (PrefabRef valuable in AllValuables())
+                    {
+                        if (useHint && (valuable.PrefabName == null || valuable.PrefabName.IndexOf(nameHint, StringComparison.OrdinalIgnoreCase) < 0))
+                        {
+                            continue;
+                        }
+                        GameObject prefab = valuable.Prefab;
+                        if (prefab && prefab.GetComponent<T>())
+                        {
+                            found = valuable;
+                            break;
+                        }
+                    }
+                    if (found != null)
+                    {
+                        break;
+                    }
+                }
+            }
+            if (found == null)
+            {
+                Plugin.Log.LogWarning($"貴重品「{nameHint}」({typeof(T).Name})が見つかりませんでした");
+            }
+            ValuableCache[key] = found;
+            return found;
+        }
+
+        private static IEnumerable<PrefabRef> AllValuables()
+        {
+            foreach (Level level in RunManager.instance.levels)
+            {
+                if (!level || level.ValuablePresets == null)
+                {
+                    continue;
+                }
+                foreach (LevelValuables preset in level.ValuablePresets)
+                {
+                    if (!preset)
+                    {
+                        continue;
+                    }
+                    foreach (List<PrefabRef> list in new[] { preset.tiny, preset.small, preset.medium, preset.big, preset.wide, preset.tall, preset.veryTall })
+                    {
+                        if (list == null)
+                        {
+                            continue;
+                        }
+                        foreach (PrefabRef valuable in list)
+                        {
+                            if (valuable != null)
+                            {
+                                yield return valuable;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>アイテム以外の物(貴重品など)を出す。飾りにするときは decoration。</summary>
+        internal static GameObject SpawnPrefab(PrefabRef prefab, Vector3 position, Quaternion rotation, bool decoration = false)
+        {
+            if (prefab == null)
+            {
+                return null;
+            }
+            GameObject obj;
+            try
+            {
+                obj = SemiFunc.IsMultiplayer()
+                    ? PhotonNetwork.InstantiateRoomObject(prefab.ResourcePath, position, rotation, 0, null)
+                    : (prefab.Prefab ? Object.Instantiate(prefab.Prefab, position, rotation) : null);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError($"「{prefab.ResourcePath}」を出せませんでした: {e}");
+                return null;
+            }
+            if (obj && decoration)
+            {
+                Decorations.Add(obj);
+                var detector = obj.GetComponent<PhysGrabObjectImpactDetector>();
+                if (detector)
+                {
+                    detector.destroyDisable = true;
+                }
+            }
+            return obj;
+        }
+
         /// <summary>アイテムを出す(大きさを変えるときは scale)。出したものは、レベルを出るときに購入の一覧から消す。</summary>
         internal static GameObject SpawnItem(Item item, Vector3 position, Quaternion rotation, float scale = 1f, bool decoration = false)
         {
@@ -107,6 +215,30 @@ namespace ArenaTweaks
 
         internal static bool IsDecoration(GameObject obj) => obj && Decorations.Contains(obj);
 
+        /// <summary>部屋の生成の記録を消す(あとから入った人の PC に出さない。今いる人には影響しない)。</summary>
+        internal static void Uncache(GameObject obj)
+        {
+            if (!obj || !SemiFunc.IsMultiplayer() || !PhotonNetwork.InRoom)
+            {
+                return;
+            }
+            var view = obj.GetComponent<PhotonView>();
+            if (!view || view.InstantiationId <= 0)
+            {
+                return;
+            }
+            try
+            {
+                var filter = new ExitGames.Client.Photon.Hashtable { [(byte)7] = view.InstantiationId };
+                var options = new Photon.Realtime.RaiseEventOptions { CachingOption = Photon.Realtime.EventCaching.RemoveFromRoomCache };
+                PhotonNetwork.NetworkingClient.OpRaiseEvent(202, filter, options, ExitGames.Client.Photon.SendOptions.SendReliable);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning($"生成の記録を消せませんでした: {e.Message}");
+            }
+        }
+
         /// <summary>重力を切って、目標の位置(物の中心)へ引き寄せる。carry はいっしょに動く速さ(カートの速さなど)。</summary>
         internal static void Hover(PhysGrabObject obj, Vector3 target, Vector3 carry, float spin)
         {
@@ -135,13 +267,14 @@ namespace ArenaTweaks
         }
 
         /// <summary>飾りの物を、ただの飾りにする(毎フレーム呼ぶ)。</summary>
-        internal static void Protect(PhysGrabObject obj)
+        internal static void Protect(PhysGrabObject obj, bool drainBattery = true)
         {
             if (!obj)
             {
                 return;
             }
             obj.OverrideGrabForceZero();
+            obj.OverrideIndestructible(0.2f);
             if (obj.playerGrabbing.Count > 0 && Time.time >= nextReleaseAt)
             {
                 nextReleaseAt = Time.time + 0.3f;
@@ -154,7 +287,7 @@ namespace ArenaTweaks
                     }
                 }
             }
-            var battery = obj.GetComponent<ItemBattery>();
+            var battery = drainBattery ? obj.GetComponent<ItemBattery>() : null;
             if (battery && battery.itemAttributes && battery.batteryLife > 0f)
             {
                 battery.SetBatteryLife(0);

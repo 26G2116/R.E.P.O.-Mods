@@ -7,7 +7,8 @@ namespace ArenaTweaks
 {
     /// <summary>
     /// 次のレースの環境(ホストの PC)。ArenaGrandPrix がトラックで抽選させ、次のレース 1 回だけ設定に上乗せする。
-    /// 環境: いつもどおり / アイテムボックス増量 / アイテム祭り(1 種類だけ出る) / 障害物増量 / クラウン大量発生
+    /// 環境: いつもどおり / アイテムボックス増量 / アイテム祭り(1 種類だけ出る) / 障害物増量 / クラウン大量発生 /
+    /// 全員の残機増量 / 加速で自爆
     /// </summary>
     internal static class RaceEnvironment
     {
@@ -18,6 +19,8 @@ namespace ArenaTweaks
             ItemFestival,
             MoreObstacles,
             ClownParty,
+            ExtraLives,
+            BoostBomb,
         }
 
         internal sealed class Env
@@ -36,6 +39,10 @@ namespace ArenaTweaks
         private static ConfigEntry<int> ClownWeight;
         private static ConfigEntry<int> ClownChanceFixed;
         private static ConfigEntry<int> ClownCountAdd;
+        private static ConfigEntry<int> LivesWeight;
+        private static ConfigEntry<int> LivesAdd;
+        private static ConfigEntry<int> BombWeight;
+        private static ConfigEntry<int> BombChance;
 
         /// <summary>抽選した、次のレースの環境(レースが始まると Current に移る)。</summary>
         internal static Env Next;
@@ -60,6 +67,13 @@ namespace ArenaTweaks
                 new ConfigDescription("クラウン大量発生のとき、クラウンを置く確率をこの値に固定する", new AcceptableValueRange<int>(1, 100)));
             ClownCountAdd = config.Bind(section, "クラウン大量発生の数(+)", 2,
                 new ConfigDescription("クラウン大量発生のとき、同時に出すクラウンの数に足す値", new AcceptableValueRange<int>(0, 10)));
+            LivesWeight = config.Bind(section, "残機増量の重み", 20, new ConfigDescription("抽選で「全員の残機増量」が出る重み", weight));
+            LivesAdd = config.Bind(section, "残機増量(+)", 2,
+                new ConfigDescription("全員の残機増量のとき、レースの残機に足す数", new AcceptableValueRange<int>(1, 10)));
+            BombWeight = config.Bind(section, "加速で自爆の重み", 20,
+                new ConfigDescription("抽選で「加速で自爆」(スピードアップ・ダッシュ板で加速すると、確率で卵の爆発で自爆する)が出る重み", weight));
+            BombChance = config.Bind(section, "加速で自爆の確率(%)", 20,
+                new ConfigDescription("加速で自爆のとき、1 回加速するごとに自爆する確率", new AcceptableValueRange<int>(1, 100)));
         }
 
         /// <summary>次のレースの環境を抽選する(ホスト)。表示用の文を返す。</summary>
@@ -72,6 +86,8 @@ namespace ArenaTweaks
                 new KeyValuePair<Kind, int>(Kind.ItemFestival, RaceItems.Enabled.Value ? FestivalWeight.Value : 0),
                 new KeyValuePair<Kind, int>(Kind.MoreObstacles, ObstaclesWeight.Value),
                 new KeyValuePair<Kind, int>(Kind.ClownParty, ClownWeight.Value),
+                new KeyValuePair<Kind, int>(Kind.ExtraLives, LivesWeight.Value),
+                new KeyValuePair<Kind, int>(Kind.BoostBomb, BombWeight.Value),
             }.Where(kv => kv.Value > 0).ToList();
             int total = pool.Sum(kv => kv.Value);
             Kind kind = Kind.Normal;
@@ -95,7 +111,9 @@ namespace ArenaTweaks
                     env.Label = $"アイテムボックス増量(+{BoxesAdd.Value}%)";
                     break;
                 case Kind.ItemFestival:
-                    env.Item = RaceItems.All[Random.Range(0, RaceItems.All.Length)];
+                    // デフィブリレーター(残機 +1)だけの祭りは強すぎるので選ばない
+                    RaceItem[] festival = RaceItems.All.Where(i => i != RaceItem.Defib).ToArray();
+                    env.Item = festival[Random.Range(0, festival.Length)];
                     env.Label = $"{RaceItems.NameOf(env.Item)}祭り(アイテムは{RaceItems.NameOf(env.Item)}だけ)";
                     break;
                 case Kind.MoreObstacles:
@@ -103,6 +121,12 @@ namespace ArenaTweaks
                     break;
                 case Kind.ClownParty:
                     env.Label = $"クラウン大量発生(確率 {ClownChanceFixed.Value}%・+{ClownCountAdd.Value} 体)";
+                    break;
+                case Kind.ExtraLives:
+                    env.Label = $"全員の残機+{LivesAdd.Value}";
+                    break;
+                case Kind.BoostBomb:
+                    env.Label = $"加速で自爆(スピードアップ・ダッシュ板で {BombChance.Value}% の確率で爆発)";
                     break;
                 default:
                     env.Label = "いつもどおり";
@@ -142,6 +166,10 @@ namespace ArenaTweaks
         internal static int ClownChance(int baseChance) => Is(Kind.ClownParty) ? ClownChanceFixed.Value : baseChance;
 
         internal static int ClownMax(int baseMax) => baseMax + (Is(Kind.ClownParty) ? ClownCountAdd.Value : 0);
+
+        internal static int ExtraLives => Is(Kind.ExtraLives) ? LivesAdd.Value : 0;
+
+        internal static int BoostBombChance => Is(Kind.BoostBomb) ? BombChance.Value : 0;
     }
 }
 
