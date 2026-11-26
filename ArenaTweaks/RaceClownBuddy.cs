@@ -12,7 +12,7 @@ namespace ArenaTweaks
     /// 近くのほかの人へ決めた回数だけビームを撃たせる。
     /// - 狙う相手は、使った本人以外で、近くて見通しが通る人。ゲームの「構える → 撃つ → 撃ち終わり」をそのまま使う
     ///   (構えている間は相手を追いかけて向きを合わせる。撃つときに左右に払う)
-    /// - ゲームの「見つけたら撃つ」は止める(真下の本人を狙わないように)
+    /// - ゲームの「見つけたら撃つ」「うろつく・追いかける・近くの物をたたく・帰る」は止める(真下の本人を狙わないように)
     /// - 撃ち終わったら隠して、次に使われたときに使い回す
     /// </summary>
     internal static class RaceClownBuddy
@@ -45,6 +45,7 @@ namespace ArenaTweaks
             public bool SawAttack;
             public bool OriginalGravity = true;
             public bool GravityStored;
+            public bool Fresh; // 出したばかり(ゲームがまだ最初に隠していない)
         }
 
         private static readonly List<Buddy> Buddies = new List<Buddy>();
@@ -113,15 +114,17 @@ namespace ArenaTweaks
                     unavailable = true;
                     return false;
                 }
-                buddy = new Buddy { Number = Buddies.Count + 1, Parent = parent };
+                buddy = new Buddy { Number = Buddies.Count + 1, Parent = parent, Fresh = true };
                 Buddies.Add(buddy);
             }
             else if (buddy.Parent.Spawned && buddy.Parent.Enemy)
             {
+                buddy.Fresh = false;
                 buddy.Parent.Enemy.EnemyTeleported(Above(vehicle));
             }
             else
             {
+                buddy.Fresh = false;
                 buddy.Parent.DespawnedTimer = 0.1f;
             }
             buddy.Busy = true;
@@ -209,6 +212,16 @@ namespace ArenaTweaks
             EnemyBeamer beamer = enemy ? enemy.GetComponent<EnemyBeamer>() : null;
             if (buddy.Phase == Phase.Spawning)
             {
+                // 出したばかりの敵は、ゲームの準備が終わるといったん隠される(それまでは出ているように見える)。隠されるまで待つ
+                if (buddy.Fresh && buddy.Parent.Spawned)
+                {
+                    if (Time.time - buddy.BusySince > 10f)
+                    {
+                        Finish(buddy, "出てこなかった");
+                    }
+                    return;
+                }
+                buddy.Fresh = false;
                 if (buddy.Parent.Spawned && enemy && beamer)
                 {
                     if (!buddy.GravityStored && enemy.Rigidbody)
@@ -340,6 +353,28 @@ namespace ArenaTweaks
         private static class VisionPatch
         {
             private static bool Prefix(EnemyBeamer __instance) => !SemiFunc.IsMasterClientOrSingleplayer() || Find(__instance) == null;
+        }
+
+        /// <summary>
+        /// 呼んだクラウンは、ゲームの「うろつく・調べに行く・追いかける・近くの物をたたく・帰る」に移らず、待つ(Idle)にとどまる。
+        /// 狙う相手がいないまま浮いている間に、真下のカート(呼んだ本人)をたたこうとしないように。撃つ流れはこちらで始める。
+        /// </summary>
+        [HarmonyPatch(typeof(EnemyBeamer), nameof(EnemyBeamer.UpdateState))]
+        private static class StatePatch
+        {
+            private static void Prefix(EnemyBeamer __instance, ref EnemyBeamer.State _state)
+            {
+                if (Buddies.Count == 0 || Allowed(_state) || !SemiFunc.IsMasterClientOrSingleplayer() || Find(__instance) == null)
+                {
+                    return;
+                }
+                _state = EnemyBeamer.State.Idle;
+            }
+
+            private static bool Allowed(EnemyBeamer.State state) =>
+                state == EnemyBeamer.State.Spawn || state == EnemyBeamer.State.Idle || state == EnemyBeamer.State.AttackStart ||
+                state == EnemyBeamer.State.Attack || state == EnemyBeamer.State.AttackEnd || state == EnemyBeamer.State.Stun ||
+                state == EnemyBeamer.State.Despawn;
         }
 
         /// <summary>呼んだクラウンは、近くの物をたたきに行かない。</summary>

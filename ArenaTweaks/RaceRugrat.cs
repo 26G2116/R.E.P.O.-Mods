@@ -55,6 +55,7 @@ namespace ArenaTweaks
             public bool Thrown;
             public bool OriginalGravity = true;
             public bool GravityStored;
+            public bool Fresh; // 出したばかり(ゲームがまだ最初に隠していない)
         }
 
         private sealed class Flying
@@ -150,6 +151,7 @@ namespace ArenaTweaks
             rat.NoTargetSince = -1f;
             rat.Barrel = null;
             rat.Target = null;
+            rat.Fresh = false;
             if (!rat.Parent)
             {
                 if (!Spawn(rat, Above(vehicle)))
@@ -183,6 +185,7 @@ namespace ArenaTweaks
                 return false;
             }
             rat.Parent = parent;
+            rat.Fresh = true;
             return true;
         }
 
@@ -269,6 +272,16 @@ namespace ArenaTweaks
             EnemyValuableThrower thrower = enemy ? enemy.GetComponent<EnemyValuableThrower>() : null;
             if (rat.Phase == Phase.Spawning)
             {
+                // 出したばかりの敵は、ゲームの準備が終わるといったん隠される(それまでは出ているように見える)。隠されるまで待つ
+                if (rat.Fresh && rat.Parent.Spawned)
+                {
+                    if (Time.time - rat.BusySince > 10f)
+                    {
+                        Finish(rat, "出てこなかった");
+                    }
+                    return;
+                }
+                rat.Fresh = false;
                 if (rat.Parent.Spawned && enemy && thrower)
                 {
                     if (!rat.GravityStored && enemy.Rigidbody)
