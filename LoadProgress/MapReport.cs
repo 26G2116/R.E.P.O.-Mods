@@ -375,6 +375,7 @@ namespace LoadProgress
             Player master = PhotonNetwork.MasterClient;
             var notes = new List<string>();
             int applied = 0;
+            int refused = 0;
             foreach (var (module, view) in PendingModules())
             {
                 string note = Describe(module, view, out ConnectionRecord record);
@@ -388,6 +389,11 @@ namespace LoadProgress
                             deficit--;
                             applied++;
                             note += " → 組み立てた";
+                        }
+                        else
+                        {
+                            refused++;
+                            note += " → 組み立てようとしたが、ゲームが受け付けなかった(ほかの MOD が止めている可能性)";
                         }
                     }
                     catch (Exception e)
@@ -408,15 +414,20 @@ namespace LoadProgress
             }
             else if (recoverTries == 1)
             {
-                Plugin.Log.LogWarning("[マップ受信] 使える組み立て方の合図がこの PC に届いていないので、立て直せません。進まなければ部屋に入り直してください");
+                Plugin.Log.LogWarning(refused > 0
+                    ? "[マップ受信] 届いていた組み立て方の合図で組み立てようとしましたが、ゲームが受け付けませんでした。進まなければ部屋に入り直してください"
+                    : "[マップ受信] 使える組み立て方の合図がこの PC に届いていないので、立て直せません。進まなければ部屋に入り直してください");
             }
         }
 
-        /// <summary>この PC にある、番号がついていて準備されていないパーツ。</summary>
+        /// <summary>スタートの部屋は、組み立て方の合図が来ず、準備できたパーツの数にも入らない(いつも「準備前」のまま)。</summary>
+        private static bool IsStartRoom(Module module) => module.StartRoom || module.GetComponent<StartRoom>() != null;
+
+        /// <summary>この PC にある、番号がついていて準備されていないパーツ(スタートの部屋は除く)。</summary>
         private static IEnumerable<(Module module, PhotonView view)> PendingModules()
         {
             return Object.FindObjectsByType<Module>(FindObjectsInactive.Include, FindObjectsSortMode.None)
-                .Where(m => m != null && !m.SetupDone)
+                .Where(m => m != null && !m.SetupDone && !IsStartRoom(m))
                 .Select(m => (module: m, view: m.GetComponent<PhotonView>()))
                 .Where(p => p.view != null && p.view.ViewID != 0)
                 .OrderBy(p => p.view.ViewID)
@@ -444,6 +455,12 @@ namespace LoadProgress
                 if (connections.TryGetValue(id, out ConnectionRecord rec) && rec.Room == room && rec.Time >= inst.Time)
                 {
                     parts.Add(rec.Discarded ? "組み立て方: 届いた(ゲームが捨てた)" : "組み立て方: 届いた(ゲームが処理しなかった)");
+                    Player master = PhotonNetwork.MasterClient;
+                    if (master == null || rec.Sender != master.ActorNumber)
+                    {
+                        Player from = room.GetPlayer(rec.Sender);
+                        parts.Add($"送った人: {(from != null ? from.NickName : "不明")}(#{rec.Sender}、ホストではない)");
+                    }
                     record = rec;
                 }
                 else
@@ -495,7 +512,7 @@ namespace LoadProgress
                 }
                 PhotonView view = module.GetComponent<PhotonView>();
                 int id = view != null ? view.ViewID : 0;
-                if (id == 0)
+                if (id == 0 || IsStartRoom(module))
                 {
                     continue;
                 }

@@ -24,7 +24,7 @@
 | [**MonsterTweaks**](MonsterTweaks/Package/README.md) | 0.10.8 | モンスター 27 体を個別に強化する。全モンスター共通の「スタン無効」「移動速度倍率」「出現させる」 | ホストだけ |
 | [**DroneTweaks**](DroneTweaks/Package/README.md) | 0.5.3 | 削除されたドローン・オーブを店に戻し、新しい効果をつける | ホストだけ |
 | [**AIMonsters**](AIMonsters/Package/README.md) | 0.9.0 | Azure OpenAI の AI にローブ・ルーム・クリーンアップクルーを動かさせる。話せる味方のローブを呼べる | ホストだけ |
-| [**LoadProgress**](LoadProgress/Package/README.md) | 0.4.2 | ロードと途中参加の読み込みの進み具合を表示する。止まった途中参加の人にマップを送り直す。自分の読み込みがマップで止まったら立て直す。入った部屋の様子をログに残す | 見たい人(送り直しはホスト) |
+| [**LoadProgress**](LoadProgress/Package/README.md) | 0.4.3 | ロードと途中参加の読み込みの進み具合を表示する。止まった途中参加の人にマップを送り直す。自分の読み込みがマップで止まったら立て直す。入った部屋の様子をログに残す | 見たい人(送り直しはホスト) |
 | [**ArenaGrandPrix**](ArenaGrandPrix/Package/README.md) | 0.2.0 | レースとバトルロワイヤルで遊ぶ大会(交互・レースだけ・バトルだけ)。順位でポイントをつけ、最後に決勝。トラックで次のレースの環境を抽選 | ホストだけ |
 | [**ArenaTweaks**](ArenaTweaks/Package/README.md) | 0.3.1 | 実験版: レースのアイテム(ボックスで拾ってクラクションで使う)・ホストのクラクションでスタート・クラウン・残機で復活・バトルロワイヤルのアイテムを調整 | ホストだけ |
 | [**ArenaRaceFixes**](ArenaRaceFixes/Package/README.md) | 0.3.1 | 11 月 5 日の更新で壊れた REPO_JP さんのアリーナレース用 MOD 2 つを直す。レースのスタートを箱の下のコースの上に並べる | ホストだけ |
@@ -93,7 +93,7 @@ MOD の名前をクリックすると、それぞれの説明書を開けます�
 | MOD | 組み合わせたときの動き |
 |---|---|
 | [REPOConfig](https://thunderstore.io/c/repo/p/REPOModding/REPOConfig/) | ゲーム中に設定を変えられる(MonsterTweaks はすぐ反映) |
-| LateJoinNow などの途中参加 MOD | AIMonsters は、途中参加の人の読み込み中は味方のローブを隠す(読み込みが終わらない問題の対策)。LoadProgress は読み込みの進み具合を表示し、止まったらマップを送り直す |
+| LateJoinNow などの途中参加 MOD | AIMonsters は、途中参加の人の読み込み中は味方のローブを隠す(読み込みが終わらない問題の対策)。LoadProgress は読み込みの進み具合を表示し、止まったらマップを送り直す。LateJoinNow が新しいレベルのパーツの合図を前のレベルの分と取り違えて捨て、参加者の PC が「マップ受信」で止まるのも防ぐ(0.4.3) |
 | ArenaGrandPrix + ArenaTweaks | 残機で復活した人は、最後に倒れた時刻で順位がつく。決勝で観戦になった人は復活しない。トラックで抽選した次のレースの環境が、次のレースで効く |
 | ArenaGrandPrix / ArenaTweaks + REPO_JP さんのアリーナレース用 MOD | ArenaRaceMultiplayerSpawnFix と ArenaRaceCosmeticBoxTrap は今のゲームでは壊れているので、ArenaRaceFixes も入れる。ArenaRaceSpeedBoost はそのまま使える |
 | MonsterTweaks + AIMonsters | AI が動かしている敵は、MonsterTweaks の行動の強化を止める(速さ・視界の強化はそのまま)。ヒドゥンは味方のローブの所へは運ばない |
