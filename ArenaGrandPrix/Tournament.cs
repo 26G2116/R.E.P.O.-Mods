@@ -51,6 +51,8 @@ namespace ArenaGrandPrix
         /// <summary>決勝の結果をトラックで見せる間 true(トラックを出ると false)。</summary>
         internal static bool ShowFinalResults;
         internal static string ChampionNames = "";
+        /// <summary>トラックで抽選した、次のレースの環境(モニターに出す。次の試合へ移るときに消す)。</summary>
+        internal static string NextEnvironment;
 
         /// <summary>自分で ChangeLevel を呼ぶときの行き先(呼んでいる間だけ)。</summary>
         private static Level pendingTarget;
@@ -287,6 +289,7 @@ namespace ArenaGrandPrix
                 Plugin.Log.LogInfo($"決勝に進む人: {string.Join("、", Finalists.Select(NameOf))}");
             }
             Running = stage;
+            NextEnvironment = null;
             ArenaTracker.Reset();
             Plugin.Log.LogInfo($"{(stage == Stage.Final ? "決勝" : EventTitle(EventsDone))} へ移ります({level.name})");
             return level;
@@ -315,6 +318,7 @@ namespace ArenaGrandPrix
             Finalists.Clear();
             ShowFinalResults = false;
             ChampionNames = "";
+            Truck.ClearEnvironment();
             foreach (PlayerAvatar player in SemiFunc.PlayerGetAll())
             {
                 Register(player);
@@ -387,6 +391,7 @@ namespace ArenaGrandPrix
             Active = false;
             Running = null;
             ShowFinalResults = false;
+            Truck.ClearEnvironment(); // 抽選済みの環境を、大会の外のレースに持ち越さない
         }
 
         /// <summary>メニューに戻ったら大会をやめる(Runner から毎フレーム)。</summary>
@@ -566,6 +571,11 @@ namespace ArenaGrandPrix
                             break;
                         case "skip":
                             Skip(__instance);
+                            break;
+                        case "host":
+                        case "host on":
+                        case "host off":
+                            Truck.ToggleHostOnly(__instance, rest.Length > 4 ? rest.Substring(5).Trim() : "");
                             break;
                         default:
                             return true;

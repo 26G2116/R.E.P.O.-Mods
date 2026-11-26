@@ -18,7 +18,7 @@ namespace ArenaGrandPrix
     {
         public const string PluginGuid = "shunm.ArenaGrandPrix";
         public const string PluginName = "ArenaGrandPrix";
-        public const string PluginVersion = "0.1.7";
+        public const string PluginVersion = "0.2.0";
 
         internal static ManualLogSource Log;
 
@@ -31,6 +31,9 @@ namespace ArenaGrandPrix
         internal static ConfigEntry<string> PointTable;
         internal static ConfigEntry<float> TieSeconds;
         internal static ConfigEntry<bool> HealBeforeEvent;
+        internal static ConfigEntry<bool> HostOnlyDeparture;
+        internal static ConfigEntry<bool> DrawEnvironment;
+        internal static ConfigEntry<float> EnvironmentDelay;
         internal static ConfigEntry<float> PageSeconds;
         internal static ConfigEntry<int> MonitorTextSize;
         internal static ConfigEntry<int> MonitorLineHeight;
@@ -40,7 +43,8 @@ namespace ArenaGrandPrix
             Log = Logger;
             const string rules = "大会";
             Command = Config.Bind(rules, "コマンド", "/rg",
-                "ホストがチャットに打つコマンド。「/rg」で大会を始める、「/rg stop」でやめる、「/rg skip」で今の試合をポイントなしで終わらせる");
+                "ホストがチャットに打つコマンド。「/rg」で大会を始める、「/rg stop」でやめる、「/rg skip」で今の試合をポイントなしで終わらせる、" +
+                "「/rg host」で出発をホストだけにするか切り替える");
             EventCount = Config.Bind(rules, "試合の数", 5,
                 new ConfigDescription("決勝の前に遊ぶ試合の数", new AcceptableValueRange<int>(1, 20)));
             Mix = Config.Bind(rules, "道中の試合", EventMix.Alternate,
@@ -58,6 +62,15 @@ namespace ArenaGrandPrix
             TieSeconds = Config.Bind(rules, "同着の秒数", 0.5f,
                 new ConfigDescription("この秒数以内に続けて倒れた人は同じ順位にする", new AcceptableValueRange<float>(0f, 5f)));
             HealBeforeEvent = Config.Bind(rules, "試合の前に回復", true, "試合が始まる前に、全員の体力を満タンにする");
+
+            const string truck = "トラック";
+            HostOnlyDeparture = Config.Bind(truck, "出発はホストだけ", true,
+                "大会の途中のトラックで、出発(モニターのチャットをつかみ続ける)をホストだけにする。チャットに「/rg host」と打つと ON / OFF を切り替えられる");
+            DrawEnvironment = Config.Bind(truck, "次のレースの環境を抽選", true,
+                "次の試合がレースのとき、トラックで途中経過を見せたあと、次のレースの環境(アイテムボックス増量・障害物増量など)を抽選して見せる。" +
+                "環境は次のレース 1 回だけ効く(中身と出やすさは ArenaTweaks の設定。ArenaTweaks が入っていないと抽選しない)");
+            EnvironmentDelay = Config.Bind(truck, "環境を抽選するまでの秒数", 15f,
+                new ConfigDescription("トラックのモニターに途中経過を出し始めてから、次のレースの環境を抽選するまでの秒数", new AcceptableValueRange<float>(0f, 120f)));
 
             const string monitor = "モニター";
             PageSeconds = Config.Bind(monitor, "ページを切り替える秒数", 10f,

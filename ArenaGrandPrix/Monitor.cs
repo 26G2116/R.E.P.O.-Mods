@@ -24,6 +24,8 @@ namespace ArenaGrandPrix
             bool first = true;
             int page = 0;
             float nextPageAt = 0f;
+            float firstWriteAt = -1f;
+            bool envDrawn = false;
             while (LevelGenerator.Instance == lobby && SemiFunc.RunIsLobby() && (Tournament.Active || Tournament.ShowFinalResults))
             {
                 if (Departing())
@@ -31,6 +33,22 @@ namespace ArenaGrandPrix
                     // 出発の手続き中にモニターをさわると、ゲームの出発のページが止まってトラックが出発しなくなる
                     Plugin.Log.LogInfo("モニター: トラックが出発するので、書くのをやめます");
                     yield break;
+                }
+                // 途中経過をしばらく見せたら、次のレースの環境を抽選して、すぐそのページを出す
+                if (!envDrawn && firstWriteAt >= 0f && Time.time - firstWriteAt >= Plugin.EnvironmentDelay.Value)
+                {
+                    envDrawn = true;
+                    if (EnvironmentPending())
+                    {
+                        string label = Truck.DrawEnvironment();
+                        if (!string.IsNullOrEmpty(label))
+                        {
+                            Tournament.NextEnvironment = label;
+                            Net.Speak(SemiFunc.PlayerAvatarLocal(), $"次のレースは、{label}！");
+                            page = Pages().Count - 1;
+                            nextPageAt = 0f;
+                        }
+                    }
                 }
                 List<List<string>> pages = Pages();
                 bool due = first ? TruckPageFinished() || waited >= 90f : Time.time >= nextPageAt;
@@ -43,6 +61,10 @@ namespace ArenaGrandPrix
                         page = (page + 1) % pages.Count;
                         nextPageAt = Time.time + Plugin.PageSeconds.Value;
                         first = false;
+                        if (firstWriteAt < 0f)
+                        {
+                            firstWriteAt = Time.time;
+                        }
                         // 見切れていたら、小さい文字で書き直す(押し出し用の行で古い文章は消える)。
                         // 画面を打ち直させる(InitializeTextTyping)と、出発のページが止まるので使わない
                         yield return new WaitForSeconds(1.5f);
@@ -58,7 +80,7 @@ namespace ArenaGrandPrix
                                 continue;
                             }
                         }
-                        if (pages.Count == 1)
+                        if (pages.Count == 1 && (envDrawn || !EnvironmentPending()))
                         {
                             // 1 ページだけなら書き直さない(結果が変わったら、次のトラックで書く)
                             yield break;
@@ -76,6 +98,10 @@ namespace ArenaGrandPrix
         }
 
         private static int CurrentMaxSize() => Mathf.Max(MinSize, Plugin.MonitorTextSize.Value - sizePenalty);
+
+        /// <summary>このトラックで、次のレースの環境を抽選するか(次の試合がレースのときだけ)。</summary>
+        private static bool EnvironmentPending() =>
+            Plugin.DrawEnvironment.Value && Tournament.Active && !Tournament.ShowFinalResults && Tournament.NextStage() == Tournament.Stage.Race;
 
         /// <summary>トラックの出発(またはさぼった人の処分)の手続き中か。</summary>
         private static bool Departing()
@@ -117,6 +143,10 @@ namespace ArenaGrandPrix
                 AddPages(pages, $"【{Escape(result.Title)} の結果】", rows, footer);
             }
             AddStandingPages(pages, $"【総合順位】({Tournament.EventsDone} / {Plugin.EventCount.Value} 試合)", footer, null);
+            if (!string.IsNullOrEmpty(Tournament.NextEnvironment))
+            {
+                AddPages(pages, "【次のレースの環境】", new List<string> { $"<color=#FFB347>{Escape(Tournament.NextEnvironment)}</color>", "(次のレースだけ)" }, footer);
+            }
             return pages;
         }
 

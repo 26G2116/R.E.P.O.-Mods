@@ -10,7 +10,7 @@
 > - **AIMonsters** – an Azure OpenAI model directs Robe, Loom and Cleanup Crew once they spot a player; break a big monster orb while holding it to summon a chatty ally Robe.
 > - **LoadProgress** – shows every player's loading progress, tracks late joiners (the host re-sends map data when they get stuck), recovers your own load when it stalls at the map stage, and can log what happens in rooms you join.
 > - **ArenaGrandPrix** – an Arena Race / Disposal Arena tournament: the host starts it with `/rg`, races and battles (alternating, races only, or battles only) award points shown in the truck, then the top scorers fight for the crown.
-> - **ArenaTweaks** – experimental arena tweaks: a stationary clown enemy on the race track, extra lives with countdown revives, and Disposal Arena item tuning.
+> - **ArenaTweaks** – experimental arena tweaks: race items (pick up from item boxes, use with the horn: grenade, speed up, shield, gravity, a barrel-throwing Rugrat), host horn to start the countdown, a stationary clown enemy on the race track, extra lives with countdown revives, and Disposal Arena item tuning.
 > - **ArenaRaceFixes** – fixes REPO_JP's ArenaRaceMultiplayerSpawnFix and ArenaRaceCosmeticBoxTrap after the November 2026 game update, and lines racers up on the track below the start box so large lobbies can start.
 >
 > Documentation is in Japanese. MIT licensed. Not on Thunderstore.
@@ -25,8 +25,8 @@
 | [**DroneTweaks**](DroneTweaks/Package/README.md) | 0.5.3 | 削除されたドローン・オーブを店に戻し、新しい効果をつける | ホストだけ |
 | [**AIMonsters**](AIMonsters/Package/README.md) | 0.9.0 | Azure OpenAI の AI にローブ・ルーム・クリーンアップクルーを動かさせる。話せる味方のローブを呼べる | ホストだけ |
 | [**LoadProgress**](LoadProgress/Package/README.md) | 0.4.2 | ロードと途中参加の読み込みの進み具合を表示する。止まった途中参加の人にマップを送り直す。自分の読み込みがマップで止まったら立て直す。入った部屋の様子をログに残す | 見たい人(送り直しはホスト) |
-| [**ArenaGrandPrix**](ArenaGrandPrix/Package/README.md) | 0.1.7 | レースとバトルロワイヤルで遊ぶ大会(交互・レースだけ・バトルだけ)。順位でポイントをつけ、最後に決勝 | ホストだけ |
-| [**ArenaTweaks**](ArenaTweaks/Package/README.md) | 0.1.4 | 実験版: レースのコースにクラウンを置く・残機で復活・バトルロワイヤルのアイテムを調整 | ホストだけ |
+| [**ArenaGrandPrix**](ArenaGrandPrix/Package/README.md) | 0.2.0 | レースとバトルロワイヤルで遊ぶ大会(交互・レースだけ・バトルだけ)。順位でポイントをつけ、最後に決勝。トラックで次のレースの環境を抽選 | ホストだけ |
+| [**ArenaTweaks**](ArenaTweaks/Package/README.md) | 0.2.0 | 実験版: レースのアイテム(ボックスで拾ってクラクションで使う)・ホストのクラクションでスタート・クラウン・残機で復活・バトルロワイヤルのアイテムを調整 | ホストだけ |
 | [**ArenaRaceFixes**](ArenaRaceFixes/Package/README.md) | 0.3.1 | 11 月 5 日の更新で壊れた REPO_JP さんのアリーナレース用 MOD 2 つを直す。レースのスタートを箱の下のコースの上に並べる | ホストだけ |
 | [Translation](Translation/README.md) | — | ほかの作者の MOD の英語を日本語にする翻訳表(XUnity.AutoTranslator 用) | 使いたい人 |
 
@@ -75,8 +75,11 @@ MOD の名前をクリックすると、それぞれの説明書を開けます�
 - 試合(既定はレース・バトルロワイヤルを交互に 5 回。レースだけ・バトルロワイヤルだけにもできる)ごとに順位でポイントをつけ、トラックのモニターに結果と総合順位を出す
 - 最後の試合が終わると、トラックに寄らずに決勝へ。ポイントがいちばん多い人(同点なら全員)だけのバトルロワイヤルで王冠を取り合う(ほかの人は観戦)
 - 試合の移動・順位・モニターはゲーム本来の通信で全員に届くので、参加者は MOD なしで遊べる
+- 大会の間のトラックは、出発をホストだけにできる(`/rg host`)。次の試合がレースなら、途中経過のあとに次のレースの環境(アイテムボックス増量・障害物増量など)を抽選して見せる
 
 ### ArenaTweaks(アリーナ調整・実験版)
+- レースのアイテム: コースの大きいヒールオーブに触れるとアイテムをもらい(順位で出やすさが変わる)、クラクション(E)で使う。グレネード・スピードアップ・シールド・グラビティ・ラグラット(頭上からドラム缶を投げる)
+- レースのスタート: 全員が乗ったあと、ホストのクラクションでカウントダウンを始める
 - レースのコースに置かれる貴重品の代わりに、クラウンを置く(同時に置く数は設定。動かずにビームを撃つ。足場が崩れたら先のコースに置き直す)
 - 残機: 倒れてもカウントダウンのあと復活する(バトルロワイヤルは中央のまわりの高いところから落ちてきて 3 秒守られる。レースはトップの人の少し後ろで新しいカートに乗り、速さを合わせてブースト)
 - バトルロワイヤルに置かれるアイテムの数・確率と、中央に出る武器の間隔・種類を変える
@@ -91,7 +94,7 @@ MOD の名前をクリックすると、それぞれの説明書を開けます�
 |---|---|
 | [REPOConfig](https://thunderstore.io/c/repo/p/REPOModding/REPOConfig/) | ゲーム中に設定を変えられる(MonsterTweaks はすぐ反映) |
 | LateJoinNow などの途中参加 MOD | AIMonsters は、途中参加の人の読み込み中は味方のローブを隠す(読み込みが終わらない問題の対策)。LoadProgress は読み込みの進み具合を表示し、止まったらマップを送り直す |
-| ArenaGrandPrix + ArenaTweaks | 残機で復活した人は、最後に倒れた時刻で順位がつく。決勝で観戦になった人は復活しない |
+| ArenaGrandPrix + ArenaTweaks | 残機で復活した人は、最後に倒れた時刻で順位がつく。決勝で観戦になった人は復活しない。トラックで抽選した次のレースの環境が、次のレースで効く |
 | ArenaGrandPrix / ArenaTweaks + REPO_JP さんのアリーナレース用 MOD | ArenaRaceMultiplayerSpawnFix と ArenaRaceCosmeticBoxTrap は今のゲームでは壊れているので、ArenaRaceFixes も入れる。ArenaRaceSpeedBoost はそのまま使える |
 | MonsterTweaks + AIMonsters | AI が動かしている敵は、MonsterTweaks の行動の強化を止める(速さ・視界の強化はそのまま)。ヒドゥンは味方のローブの所へは運ばない |
 

@@ -18,12 +18,32 @@ namespace ArenaTweaks
             {
                 Lives.Update();
                 RaceClown.Update();
+                RaceItems.Update();
             }
             catch (Exception e)
             {
                 if (errors++ < 5)
                 {
                     Plugin.Log.LogError($"見回りでエラー: {e}");
+                }
+            }
+        }
+
+        private void FixedUpdate()
+        {
+            if (!RunManager.instance || !SemiFunc.IsMasterClientOrSingleplayer())
+            {
+                return;
+            }
+            try
+            {
+                RaceItems.FixedUpdate();
+            }
+            catch (Exception e)
+            {
+                if (errors++ < 5)
+                {
+                    Plugin.Log.LogError($"見回り(物理)でエラー: {e}");
                 }
             }
         }

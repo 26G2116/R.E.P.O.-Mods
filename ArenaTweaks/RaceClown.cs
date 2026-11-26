@@ -140,8 +140,9 @@ namespace ArenaTweaks
         /// <summary>貴重品を置くところで呼ぶ。クラウンを置いたら true(貴重品は置かない)。</summary>
         internal static bool TryPlace(ArenaRacePhysGrabObjectSpawner spawner)
         {
+            RaceItems.EnsureScene();
             ArenaRace race = ArenaRace.instance;
-            if (!Plugin.ClownEnabled.Value || !SemiFunc.IsMasterClientOrSingleplayer() || !race)
+            if (!(Plugin.ClownEnabled.Value || RaceEnvironment.ClownForced) || !SemiFunc.IsMasterClientOrSingleplayer() || !race)
             {
                 return false;
             }
@@ -161,12 +162,12 @@ namespace ArenaTweaks
                 return false;
             }
             Clown reuse = Clowns.FirstOrDefault(IsFree);
-            bool canAdd = Clowns.Count(c => c.Parent) < Plugin.ClownMaxCount.Value;
+            bool canAdd = Clowns.Count(c => c.Parent) < RaceEnvironment.ClownMax(Plugin.ClownMaxCount.Value);
             if (reuse == null && !canAdd)
             {
                 return false;
             }
-            if (UnityEngine.Random.value * 100f >= Plugin.ClownChance.Value)
+            if (UnityEngine.Random.value * 100f >= RaceEnvironment.ClownChance(Plugin.ClownChance.Value))
             {
                 return false;
             }
@@ -198,7 +199,7 @@ namespace ArenaTweaks
                 return false;
             }
             Clowns.Add(clown);
-            Plugin.Log.LogInfo($"クラウン {clown.Number} をコース {piece.pieceIndex} に置きました(同時に {Plugin.ClownMaxCount.Value} 体まで)");
+            Plugin.Log.LogInfo($"クラウン {clown.Number} をコース {piece.pieceIndex} に置きました(同時に {RaceEnvironment.ClownMax(Plugin.ClownMaxCount.Value)} 体まで)");
             return true;
         }
 
@@ -300,7 +301,7 @@ namespace ArenaTweaks
             }
         }
 
-        private static EnemySetup FindSetup(string name)
+        internal static EnemySetup FindSetup(string name)
         {
             EnemyDirector director = EnemyDirector.instance;
             var all = new List<EnemySetup>();
@@ -323,20 +324,100 @@ namespace ArenaTweaks
         }
     }
 
-    /// <summary>コースに貴重品を置くところで、代わりにクラウンを置く。</summary>
+    /// <summary>
+    /// コースに貴重品を置くところで、代わりにクラウンかアイテムボックスを置く。
+    /// 障害物増量のレースでは、ゲームが何も置かなかった場所に、改めて物を置く。
+    /// </summary>
     [HarmonyPatch(typeof(ArenaRacePhysGrabObjectSpawner), nameof(ArenaRacePhysGrabObjectSpawner.Start))]
     internal static class RaceSpawnerPatch
     {
-        private static bool Prefix(ArenaRacePhysGrabObjectSpawner __instance)
+        private static bool Prefix(ArenaRacePhysGrabObjectSpawner __instance, out int __state)
         {
+            __state = -1;
             try
             {
-                return !RaceClown.TryPlace(__instance);
+                if (RaceClown.TryPlace(__instance) || ItemBoxes.TryPlace(__instance))
+                {
+                    return false;
+                }
+                ArenaRaceTrackPiece piece = __instance.GetComponentInParent<ArenaRaceTrackPiece>();
+                __state = piece ? piece.spawnedObjects.Count : -1;
+                return true;
             }
             catch (Exception e)
             {
-                Plugin.Log.LogError($"クラウンを置くところでエラー: {e}");
+                Plugin.Log.LogError($"クラウン・アイテムボックスを置くところでエラー: {e}");
                 return true;
+            }
+        }
+
+        private static void Postfix(ArenaRacePhysGrabObjectSpawner __instance, int __state)
+        {
+            if (__state < 0 || !SemiFunc.IsMasterClientOrSingleplayer())
+            {
+                return;
+            }
+            try
+            {
+                Obstacles.MaybeAdd(__instance, __state);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError($"障害物を足すところでエラー: {e}");
+            }
+        }
+    }
+
+    /// <summary>障害物増量(次のレースの環境)。ゲームと同じやり方で、コースに物を置く。</summary>
+    internal static class Obstacles
+    {
+        internal static void MaybeAdd(ArenaRacePhysGrabObjectSpawner spawner, int countBefore)
+        {
+            int chance = RaceEnvironment.ExtraObstacleChance;
+            ArenaRace race = ArenaRace.instance;
+            if (chance <= 0 || !race)
+            {
+                return;
+            }
+            ArenaRaceTrackPiece piece = spawner.GetComponentInParent<ArenaRaceTrackPiece>();
+            if (!piece || piece.spawnedObjects.Count != countBefore || UnityEngine.Random.value * 100f >= chance)
+            {
+                return; // ゲームが置いた、または確率で外れた
+            }
+            List<PrefabRef> prefabs = race.GetPhysGrabObjectsForVolume(spawner.volumeType);
+            if (prefabs == null || prefabs.Count == 0)
+            {
+                return;
+            }
+            PrefabRef prefab = prefabs[UnityEngine.Random.Range(0, prefabs.Count)];
+            Transform t = spawner.transform;
+            GameObject obj;
+            if (SemiFunc.IsMultiplayer())
+            {
+                Vector3 scale = t.localScale;
+                obj = PhotonNetwork.InstantiateRoomObject(prefab.ResourcePath, t.position, t.rotation, 0, new object[] { scale.x, scale.y, scale.z });
+            }
+            else
+            {
+                obj = prefab.Prefab ? Object.Instantiate(prefab.Prefab, t.position, t.rotation) : null;
+            }
+            if (!obj)
+            {
+                return;
+            }
+            obj.transform.localScale = t.localScale;
+            piece.spawnedObjects.Add(obj);
+            Plugin.Runner.StartCoroutine(ReduceDurability(obj));
+        }
+
+        // ゲームも、コースに置いた物は壊れやすくしている
+        private static IEnumerator ReduceDurability(GameObject obj)
+        {
+            yield return null;
+            var detector = obj ? obj.GetComponent<PhysGrabObjectImpactDetector>() : null;
+            if (detector)
+            {
+                detector.durability *= UnityEngine.Random.Range(0.3f, 0.5f);
             }
         }
     }
@@ -347,6 +428,19 @@ namespace ArenaTweaks
     {
         private static bool Prefix(Enemy enemy, ref bool __result)
         {
+            if (RaceRugrat.IsOurs(enemy))
+            {
+                try
+                {
+                    __result = RaceRugrat.OnEnemySpawn(enemy);
+                    return false;
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogError($"ラグラットが出てくるところでエラー: {e}");
+                    return true;
+                }
+            }
             if (!RaceClown.IsOurs(enemy))
             {
                 return true;

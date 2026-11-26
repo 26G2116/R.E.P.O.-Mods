@@ -12,6 +12,9 @@ namespace ArenaTweaks
     /// - レースのクラウン: コースに置かれる貴重品の代わりに、クラウン(敵)を 1 体だけ置く。足場が落ちたら、先のコースに置き直す
     /// - 残機: 倒れても、決められた回数だけ復活する(アリーナは中央、レースはトップの人の少し後ろ)
     /// - アリーナのアイテム: バトルロワイヤルに置かれるアイテムの数・確率と、中央に出る武器を変える
+    /// - レースのアイテム: コースのアイテムボックスでアイテムをもらい、クラクション(E)で使う
+    /// - レースのスタート: 全員が乗ったあと、ホストのクラクションでカウントダウンを始める
+    /// - 次のレースの環境: ArenaGrandPrix がトラックで抽選し、次のレースだけ設定に上乗せする
     /// </summary>
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     [BepInDependency("shunm.ArenaGrandPrix", BepInDependency.DependencyFlags.SoftDependency)]
@@ -19,7 +22,7 @@ namespace ArenaTweaks
     {
         public const string PluginGuid = "shunm.ArenaTweaks";
         public const string PluginName = "ArenaTweaks";
-        public const string PluginVersion = "0.1.4";
+        public const string PluginVersion = "0.2.0";
 
         internal static ManualLogSource Log;
         internal static Runner Runner;
@@ -118,6 +121,13 @@ namespace ArenaTweaks
             MidItems = Config.Bind(items, "中央に出す種類", MidKind.MeleeAndGuns,
                 "MeleeAndGuns = 近接武器と銃(ゲームと同じ)、Melee = 近接武器、Guns = 銃、Everything = 上の 6 種類すべて");
 
+            RaceStart.Bind(Config);
+            RaceItems.Bind(Config);
+            ItemBoxes.Bind(Config);
+            ItemEffects.Bind(Config);
+            RaceRugrat.Bind(Config);
+            RaceEnvironment.Bind(Config);
+
             SoloArena = Config.Bind("テスト", "一人でバトルロワイヤルを試す", false,
                 "ON: 一人(シングルプレイ)でも、バトルロワイヤルを複数人のときと同じように動かす(床が残る・アイテムが置かれる・残機を試せる)。" +
                 "ゲームは一人だとすぐ床を落として終わりにするため。テスト用");
@@ -138,7 +148,8 @@ namespace ArenaTweaks
 
             Log.LogInfo($"{PluginName} {PluginVersion} を読み込みました" +
                         $"(残機: バトルロワイヤル {ArenaLives.Value}・レース {RaceLives.Value}、クラウン: {(ClownEnabled.Value ? "ON" : "OFF")}、" +
-                        $"アイテムの調整: {(ItemsEnabled.Value ? "ON" : "OFF")})");
+                        $"アイテムの調整: {(ItemsEnabled.Value ? "ON" : "OFF")}、レースのアイテム: {(RaceItems.Enabled.Value ? "ON" : "OFF")}、" +
+                        $"スタート: {(RaceStart.HonkToStart.Value ? "ホストのクラクション" : $"+{RaceStart.ExtraWaitSeconds.Value:0} 秒")})");
         }
 
         private void BindItem(string section, string name, int count, int chance, out ConfigEntry<int> countEntry, out ConfigEntry<int> chanceEntry)
