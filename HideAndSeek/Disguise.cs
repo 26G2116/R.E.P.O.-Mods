@@ -30,6 +30,23 @@ namespace HideAndSeek
 
         private static bool Exists(Entry entry) => entry.Obj && entry.Obj.gameObject.activeInHierarchy;
 
+        /// <summary>逃げる人の見た目の貴重品か(補充の数え方や、鬼のマップから外す)。</summary>
+        internal static bool IsDisguise(ValuableObject valuable)
+        {
+            if (!valuable || Entries.Count == 0)
+            {
+                return false;
+            }
+            foreach (Entry entry in Entries.Values)
+            {
+                if (entry.Obj && entry.Obj.gameObject == valuable.gameObject)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /// <summary>逃げる人の足元に、鬼にだけ見える貴重品を出す(ホスト)。</summary>
         internal static void Spawn(PlayerAvatar hider, PlayerAvatar seeker)
         {

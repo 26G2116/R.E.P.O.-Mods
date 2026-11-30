@@ -33,6 +33,8 @@ namespace HideAndSeek
         internal static ConfigEntry<bool> CountWinAsCleared;
         internal static ConfigEntry<bool> VisitShop;
         internal static ConfigEntry<bool> NoGameOver;
+        internal static ConfigEntry<float> RefillFactor;
+        internal static ConfigEntry<bool> SeekerMapShowsAll;
         internal static ConfigEntry<string> SeekerReleaseLine;
         internal static ConfigEntry<string> HiderReleaseLine;
         internal static ConfigEntry<int> MonitorTextSize;
@@ -66,6 +68,11 @@ namespace HideAndSeek
                 "ON なら、逃げる人の勝ちのあと、ふつうどおりショップを通ってトラックへ行く。OFF ならすぐトラックへ");
             NoGameOver = Config.Bind(rules, "全滅してもゲームオーバーにしない", true,
                 "隠れ鬼の途中で全員が倒れたら、ゲームオーバーにせずトラックへ移る");
+            RefillFactor = Config.Bind(rules, "貴重品の補充(ノルマの何倍)", 1.5f,
+                new ConfigDescription("隠れ鬼の間、残りの貴重品の価値が「今の納品所のノルマ × この倍率」を下回ったら、空いている貴重品の置き場所(プレイヤーから 20m 以上離れた所)に足す" +
+                                      "(壊されすぎて納品できなくなるのを防ぐ。ゲームにもノルマ 1 倍で同じ仕組みがある)。0 なら足さない", new AcceptableValueRange<float>(0f, 5f)));
+            SeekerMapShowsAll = Config.Bind(rules, "鬼のマップに貴重品を全部出す", false,
+                "鬼がトラックから出られるようになったら、鬼のマップ(Tab)にレベルの貴重品を全部出す(逃げる人の見た目の貴重品は出さない)。あとから出た貴重品も 5 秒ごとに出す");
             SeekerReleaseLine = Config.Bind(rules, "鬼が出られるようになったときのせりふ", "もういいかい？ 探しに行くぞ！",
                 "鬼がトラックから出られるようになったときに、鬼にしゃべらせる言葉(空ならしゃべらない)");
             HiderReleaseLine = Config.Bind(rules, "逃げる人へのお知らせ", "鬼が動き出した！",

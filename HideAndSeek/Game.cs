@@ -222,6 +222,7 @@ namespace HideAndSeek
             }
             Rehide(seeker);
             ExtractionRule(seeker);
+            Valuables.Tick(seeker, Phase == Phase.Seeking);
             CheckWin(seeker);
         }
 
@@ -253,6 +254,7 @@ namespace HideAndSeek
             Hiders.Clear();
             InExtractionSince.Clear();
             RehideAt.Clear();
+            Valuables.Reset();
             yield return new WaitForSeconds(1f);
             if (!Valid())
             {
@@ -558,6 +560,10 @@ namespace HideAndSeek
                 lines.Add($"・逃げる人は納品所に {Mathf.RoundToInt(Plugin.ExtractionSeconds.Value)} 秒いると倒れる");
             }
             lines.Add("・最後の納品のあと、1 人でもトラックに戻れば逃げる人の勝ち");
+            if (Plugin.SeekerMapShowsAll.Value)
+            {
+                lines.Add("・鬼のマップには貴重品が全部出る");
+            }
             return lines;
         }
 
