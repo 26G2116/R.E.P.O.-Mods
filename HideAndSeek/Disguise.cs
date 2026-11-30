@@ -84,7 +84,9 @@ namespace HideAndSeek
                     UnityEngine.Object.Destroy(go);
                     return;
                 }
-                Net.DestroyOnOthers(obj.photonView, seeker);
+                // PhysGrabObject.photonView は Start で入るので、出した直後は PhotonView を直接使う
+                // (0.2.1 まではここが空で、ほかの人の PC から消す合図が送られていなかった)
+                Net.DestroyOnOthers(go.GetComponent<PhotonView>(), seeker);
                 if (!seeker.isLocal)
                 {
                     HideOnHost(go);

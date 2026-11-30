@@ -409,7 +409,7 @@ namespace HideAndSeek
             {
                 return;
             }
-            nextLockTeleport = Time.time + 1.5f;
+            nextLockTeleport = Time.time + Net.TeleportSeconds + 1f;
             Net.Teleport(seeker, truck.Value, seeker.transform.rotation);
             if (Time.time >= nextLockSpeech)
             {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using Photon.Pun;
 using Photon.Realtime;
@@ -184,27 +185,83 @@ namespace HideAndSeek
             }
         }
 
-        /// <summary>プレイヤーを瞬間移動させる(本人の PC が動かすので、全員の画面で動く)。</summary>
+        /// <summary>
+        /// プレイヤーを瞬間移動させる(少しの間、転んだ状態になる)。
+        /// - ゲームの SpawnRPC は、本人の PC で操作キャラの Transform を動かすだけで、動き回っている最中は物理の位置で上書きされて効かない
+        ///   (ゲームはレベルの読み込み中にしか使わない。0.2.1 まではこれで、テレポートしなかった)
+        /// - 転倒中は、本人の PC の操作キャラが「転倒用の体」(PlayerTumble)の位置について行く。転倒用の体の位置はホストが決めて全員に送る
+        ///   (PhysGrabObject はホストのものになり、位置の通信はホストからしか受け付けない)。
+        ///   そこで、ホストが転ばせて、転倒用の体を目的の場所へ移し、少し待って起こす
+        /// </summary>
         internal static void Teleport(PlayerAvatar player, Vector3 position, Quaternion rotation)
         {
-            if (!player)
+            if (!player || !Runner.Instance)
             {
                 return;
             }
+            Runner.Instance.StartCoroutine(TeleportRoutine(player, position, rotation));
+        }
+
+        /// <summary>転倒を使った瞬間移動にかかる秒数(この間は次の瞬間移動をしない)。</summary>
+        internal const float TeleportSeconds = 1.4f;
+
+        private static IEnumerator TeleportRoutine(PlayerAvatar player, Vector3 position, Quaternion rotation)
+        {
+            PlayerTumble tumble = player.tumble;
+            if (!tumble || !tumble.physGrabObject || player.isDisabled)
+            {
+                yield break;
+            }
             try
             {
-                if (SemiFunc.IsMultiplayer())
-                {
-                    player.photonView.RPC("SpawnRPC", RpcTarget.All, position, rotation, false);
-                }
-                else
-                {
-                    player.SpawnRPC(position, rotation, false);
-                }
+                tumble.TumbleSet(true, false);
+                tumble.OverrideTumbleHold(TeleportSeconds);
             }
             catch (Exception e)
             {
-                Plugin.Log.LogWarning($"{NameOf(player)} を移動できませんでした: {e.Message}");
+                Plugin.Log.LogWarning($"{NameOf(player)} を転ばせられませんでした: {e.Message}");
+                yield break;
+            }
+            // 本人の PC が転倒に切り替わる(操作キャラが転倒用の体について行き始める)のを待つ
+            yield return new WaitForSeconds(0.3f);
+            Vector3 target = position + Vector3.up * 0.6f; // 転倒用の体の中心(操作キャラは体の 0.3m 下に置かれる)
+            for (int i = 0; i < 4; i++)
+            {
+                if (!player || !tumble || !tumble.physGrabObject || player.isDisabled)
+                {
+                    yield break;
+                }
+                try
+                {
+                    tumble.physGrabObject.Teleport(target, rotation);
+                    if (tumble.rb)
+                    {
+                        tumble.rb.linearVelocity = Vector3.zero;
+                        tumble.rb.angularVelocity = Vector3.zero;
+                    }
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogWarning($"{NameOf(player)} を移動できませんでした: {e.Message}");
+                    yield break;
+                }
+                yield return new WaitForFixedUpdate();
+            }
+            yield return new WaitForSeconds(TeleportSeconds - 0.45f);
+            if (player && tumble && tumble.isTumbling && !player.isDisabled)
+            {
+                try
+                {
+                    tumble.TumbleSet(false, false);
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogDebug($"起こせませんでした: {e.Message}");
+                }
+            }
+            if (player)
+            {
+                Plugin.Log.LogInfo($"{NameOf(player)} を移動しました(ずれ {Vector3.Distance(player.transform.position, position):0.0}m)");
             }
         }
 

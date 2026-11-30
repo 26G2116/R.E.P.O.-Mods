@@ -18,7 +18,7 @@ namespace HideAndSeek
     {
         public const string PluginGuid = "shunm.HideAndSeek";
         public const string PluginName = "HideAndSeek";
-        public const string PluginVersion = "0.2.1";
+        public const string PluginVersion = "0.2.2";
 
         internal static ManualLogSource Log;
 
