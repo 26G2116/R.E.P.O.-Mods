@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using HarmonyLib;
 using Photon.Pun;
 using UnityEngine;
 
@@ -12,9 +11,7 @@ namespace HideAndSeek
     /// - ホストが小さな貴重品を出し、鬼以外の人の PC からはすぐ消す(DestroyPhysGrabObjectRPC。ホストから送れる)
     /// - 貴重品の動きはホストが決めるので、ホストが毎フレーム逃げる人の足元へ動かすと、鬼の画面でもついて行く
     /// - 鬼がつかむ(つかんでいる人の一覧はホストにも届く)と、その逃げる人は転ぶ(設定で、倒れる)
-    /// - 耐久値: 貴重品は壊れないようにしてあるが、衝撃を受けると、ゲームはホストの PC で「壊れ方」(弱・中・強)を計算する
-    ///   (BreakLight / BreakMedium / BreakHeavy)。その強さで耐久値を減らし、0 になったら、その逃げる人は自爆する。
-    ///   爆発などの「物を消す」当たり方も、消えない設定(destroyDisable)にしておくと「強」の衝撃として届く
+    /// - 壊れない: 壊れない設定(OverrideIndestructible)と、爆発などの「物を消す」当たり方でも消えない設定(destroyDisable)にする
     /// </summary>
     internal static class Disguise
     {
@@ -25,8 +22,6 @@ namespace HideAndSeek
             public float GrabbedSince = -1f;
             public bool GrabTriggered;    // このつかみで、もう転ばせた
             public float RespawnAt = -1f; // ゲームに消された(納品所で納品されたなど)。この時刻に出し直す
-            public int Durability;
-            public bool Broken;           // 耐久値が 0 になった(自爆を待つ)
         }
 
         private static readonly Dictionary<string, Entry> Entries = new Dictionary<string, Entry>();
@@ -96,10 +91,10 @@ namespace HideAndSeek
                 }
                 if (obj.impactDetector)
                 {
-                    // 爆発などの「物を消す」当たり方でも消えず、強い衝撃として届くようにする(耐久値で数える)
+                    // 爆発などの「物を消す」当たり方でも消えないようにする
                     obj.impactDetector.destroyDisable = true;
                 }
-                Entries[id] = new Entry { HiderId = id, Obj = obj, Durability = Plugin.DisguiseDurability.Value };
+                Entries[id] = new Entry { HiderId = id, Obj = obj };
                 Plugin.Log.LogInfo($"{Net.NameOf(hider)} の見た目: {go.name.Replace("(Clone)", "").Trim()}");
             }
             catch (Exception e)
@@ -204,84 +199,6 @@ namespace HideAndSeek
                 }
             }
             return caught;
-        }
-
-        /// <summary>耐久値が 0 になった逃げる人(自爆させる)。返した分は一覧から外す。</summary>
-        internal static List<string> PopBroken()
-        {
-            List<string> broken = null;
-            foreach (Entry entry in Entries.Values)
-            {
-                if (entry.Broken)
-                {
-                    (broken ?? (broken = new List<string>())).Add(entry.HiderId);
-                }
-            }
-            if (broken != null)
-            {
-                foreach (string id in broken)
-                {
-                    Remove(id);
-                }
-            }
-            return broken;
-        }
-
-        /// <summary>貴重品が受けた衝撃(ホスト)。level: 0 = 弱、1 = 中、2 = 強。</summary>
-        private static void Damage(PhysGrabObjectImpactDetector detector, int level)
-        {
-            if (Entries.Count == 0 || !detector || Plugin.DisguiseDurability.Value <= 0 || !SemiFunc.IsMasterClientOrSingleplayer())
-            {
-                return;
-            }
-            foreach (Entry entry in Entries.Values)
-            {
-                if (entry.Broken || !entry.Obj || entry.Obj.gameObject != detector.gameObject)
-                {
-                    continue;
-                }
-                int damage = DamageFor(level);
-                if (damage <= 0)
-                {
-                    return;
-                }
-                entry.Durability -= damage;
-                Plugin.Log.LogInfo($"{Game.NameOfId(entry.HiderId)} の貴重品: {(level == 2 ? "強" : level == 1 ? "中" : "弱")}の衝撃 -{damage}(残り {Mathf.Max(0, entry.Durability)})");
-                if (entry.Durability <= 0)
-                {
-                    entry.Broken = true;
-                }
-                return;
-            }
-        }
-
-        private static int DamageFor(int level)
-        {
-            string[] parts = (Plugin.DisguiseDamage.Value ?? "").Split(new[] { ',', '、', '/' }, StringSplitOptions.RemoveEmptyEntries);
-            int[] defaults = { 0, 10, 25 };
-            if (level < parts.Length && int.TryParse(parts[level].Trim(), out int value))
-            {
-                return Mathf.Max(0, value);
-            }
-            return defaults[Mathf.Clamp(level, 0, 2)];
-        }
-
-        [HarmonyPatch(typeof(PhysGrabObjectImpactDetector), nameof(PhysGrabObjectImpactDetector.BreakLight))]
-        private static class BreakLightPatch
-        {
-            private static void Prefix(PhysGrabObjectImpactDetector __instance) => Damage(__instance, 0);
-        }
-
-        [HarmonyPatch(typeof(PhysGrabObjectImpactDetector), nameof(PhysGrabObjectImpactDetector.BreakMedium))]
-        private static class BreakMediumPatch
-        {
-            private static void Prefix(PhysGrabObjectImpactDetector __instance) => Damage(__instance, 1);
-        }
-
-        [HarmonyPatch(typeof(PhysGrabObjectImpactDetector), nameof(PhysGrabObjectImpactDetector.BreakHeavy))]
-        private static class BreakHeavyPatch
-        {
-            private static void Prefix(PhysGrabObjectImpactDetector __instance) => Damage(__instance, 2);
         }
 
         private static void Follow(PhysGrabObject obj, PlayerAvatar hider)

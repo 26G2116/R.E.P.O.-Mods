@@ -111,8 +111,21 @@ namespace HideAndSeek
             bool toTruck = goingToTruck;
             if (!toTruck && fromLevel)
             {
-                // ゲームがレベルを終わらせた(全員トラックに戻った・全滅した)。鬼の勝ちが決まっていたら、クリアに数えない
-                bool countable = completed && !failed && Plugin.CountWinAsCleared.Value && Game.RoundHidersWon != false;
+                // ゲームがレベルを終わらせた(全員トラックに戻った・全滅した)。鬼の勝ちが決まっていたら、クリアに数えない。
+                // 逃げる人の勝ちが決まったあと(知らせてトラックへ移るのを待つ間)に全滅しても、勝ちは勝ちとして扱う
+                bool decidedWin = Game.Phase == Phase.Over && Game.RoundHidersWon == true;
+                bool countable = Plugin.CountWinAsCleared.Value && (decidedWin || (completed && !failed && Game.RoundHidersWon != false));
+                if (decidedWin)
+                {
+                    failed = false;
+                    if (Plugin.VisitShop.Value)
+                    {
+                        Game.Cleanup(false);
+                        completed = countable;
+                        type = countable ? RunManager.ChangeLevelType.Normal : RunManager.ChangeLevelType.Shop;
+                        return;
+                    }
+                }
                 if (failed && !Plugin.NoGameOver.Value)
                 {
                     Game.Cleanup(false);

@@ -18,7 +18,7 @@ namespace HideAndSeek
     {
         public const string PluginGuid = "shunm.HideAndSeek";
         public const string PluginName = "HideAndSeek";
-        public const string PluginVersion = "0.2.0";
+        public const string PluginVersion = "0.2.1";
 
         internal static ManualLogSource Log;
 
@@ -59,9 +59,6 @@ namespace HideAndSeek
         internal static ConfigEntry<float> TranqSecondsPerPercent;
         internal static ConfigEntry<bool> GrabKills;
         internal static ConfigEntry<float> GrabTumbleSeconds;
-        internal static ConfigEntry<int> DisguiseDurability;
-        internal static ConfigEntry<string> DisguiseDamage;
-        internal static ConfigEntry<bool> SelfDestructExplosion;
         internal static ConfigEntry<int> MonitorTextSize;
         internal static ConfigEntry<int> MonitorLineHeight;
 
@@ -82,11 +79,11 @@ namespace HideAndSeek
             HideFromSeeker = Config.Bind(rules, "鬼の画面で逃げる人を隠す", true,
                 "鬼の画面にだけ、逃げる人が倒れたという合図を送って、体・名前・ライトを見えなくする(ほかの人の画面はそのまま)");
             Disguise = Config.Bind(rules, "逃げる人を貴重品に見せる", true,
-                "鬼の画面だけで、逃げる人の足元に小さな貴重品を出してついて行かせる(ほかの人の画面からは消す)。鬼がそれをつかむと、その人は転ぶ。壊されると自爆する");
+                "鬼の画面だけで、逃げる人の足元に小さな貴重品を出してついて行かせる(ほかの人の画面からは消す)。鬼がそれをつかむと、その人は転ぶ。貴重品は壊れない");
             CatchGrabSeconds = Config.Bind(rules, "つかむ秒数", 0.3f,
                 new ConfigDescription("鬼が逃げる人の貴重品をこの秒数つかみ続けると、その人は転ぶ(「つかまれたら倒れる」が ON なら倒れる)", new AcceptableValueRange<float>(0f, 5f)));
-            EndSeconds = Config.Bind(rules, "勝負がついてからトラックへ移る秒数", 8f,
-                new ConfigDescription("勝ち負けが決まってから、トラックへ移るまでの秒数", new AcceptableValueRange<float>(2f, 60f)));
+            EndSeconds = Config.Bind(rules, "勝負がついてからトラックへ移る秒数", 5f,
+                new ConfigDescription("勝ち負けが決まって、残っている人に知らせてから、レベルを終えてトラックへ移るまでの秒数", new AcceptableValueRange<float>(2f, 60f)));
             CountWinAsCleared = Config.Bind(rules, "逃げる人の勝ちでレベルクリア", true,
                 "逃げる人が勝ったら、レベルをクリアしたことにする(次のレベルが 1 つ進む)。鬼の勝ちでは進まない");
             VisitShop = Config.Bind(rules, "勝負のあとショップに寄る", false,
@@ -113,7 +110,7 @@ namespace HideAndSeek
                 "敵は鬼を見つけない・追いかけない(ゲームの開発用の「敵から見えない人」の一覧に、ホストの PC で鬼を入れる)。音を調べに来ることはある");
 
             const string seeker = "鬼";
-            SeekerStats = Config.Bind(seeker, "鬼の強化", "Health=10, Stamina=6, CrouchRest=5, Speed=2, Range=2, ExtraJump=1, TumbleWings=1, Launch=1, Strength=15",
+            SeekerStats = Config.Bind(seeker, "鬼の強化", "Health=10, Stamina=6, CrouchRest=5, Speed=2, Range=2, ExtraJump=1, TumbleWings=1, Launch=1, TumbleClimb=1, Strength=15",
                 "鬼のアップグレードを、そのレベルの間だけこの段数まで上げる(もともと持っている段数が多ければそのまま。レベルが終わると戻す)。" +
                 "Health は 1 段 20(10 段で体力 300)、Stamina は 1 段 10(6 段で 100)。" +
                 "名前: Health, Stamina, CrouchRest, Speed, Range, Strength, Throw, ExtraJump, TumbleWings, Launch, TumbleClimb, MapPlayerCount, DeathHeadBattery。空なら強化しない");
@@ -143,13 +140,6 @@ namespace HideAndSeek
                 "ON なら、前の版と同じく、鬼に貴重品をつかまれた逃げる人はすぐ倒れる。OFF なら転ぶだけ");
             GrabTumbleSeconds = Config.Bind(hider, "つかまれたときに転ぶ秒数", 3f,
                 new ConfigDescription("鬼に貴重品をつかまれた逃げる人が、転んだまま起き上がれない秒数", new AcceptableValueRange<float>(0f, 30f)));
-            DisguiseDurability = Config.Bind(hider, "貴重品の耐久値", 100,
-                new ConfigDescription("逃げる人の貴重品の耐久値。銃の弾や爆発などの衝撃で減り、0 になると、その逃げる人は自爆する。0 なら自爆しない", new AcceptableValueRange<int>(0, 10000)));
-            DisguiseDamage = Config.Bind(hider, "衝撃のダメージ(弱,中,強)", "0,10,25",
-                "貴重品が受けた衝撃の強さ(ゲームの「壊れ方」の 3 段階)ごとに減る耐久値。銃の弾はふつう「中」、爆発は「強」。" +
-                "「弱」は、逃げる人が歩いて物にぶつかるだけでも起きるので、既定では減らさない");
-            SelfDestructExplosion = Config.Bind(hider, "自爆で爆発する", true,
-                "貴重品が壊れて自爆するとき、その場で爆発を起こす(人類美術館の卵の爆発。まわりの人や物も傷つく)。OFF なら倒れるだけ");
 
             const string monitor = "モニター";
             MonitorTextSize = Config.Bind(monitor, "文字の大きさ(%)", 70,

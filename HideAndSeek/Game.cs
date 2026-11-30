@@ -211,7 +211,7 @@ namespace HideAndSeek
             {
                 if (Phase != Phase.Setup) // 準備中は、準備が鬼を決め直す
                 {
-                    Finish(null, "鬼がいなくなった");
+                    Finish(null, "鬼がいなくなった", "鬼がいなくなったので、この回は中止！");
                 }
                 return;
             }
@@ -229,33 +229,10 @@ namespace HideAndSeek
             }
             Rehide(seeker);
             ExtractionRule(seeker);
-            SelfDestructBroken();
             Valuables.Tick(seeker, Phase == Phase.Seeking);
             Loadout.Tick(seeker);
             ShortenSeekerTumble(seeker);
             CheckWin(seeker);
-        }
-
-        /// <summary>貴重品の耐久値が 0 になった逃げる人を自爆させる。</summary>
-        private static void SelfDestructBroken()
-        {
-            List<string> broken = Disguise.PopBroken();
-            if (broken == null)
-            {
-                return;
-            }
-            foreach (string id in broken)
-            {
-                PlayerAvatar hider = Net.Find(id);
-                if (!Net.Alive(hider))
-                {
-                    continue;
-                }
-                bool boom = Plugin.SelfDestructExplosion.Value && Effects.EggExplosion(hider.transform.position + Vector3.up * 0.5f);
-                Plugin.Log.LogInfo($"{Net.NameOf(hider)} の貴重品が壊れたので自爆します({(boom ? "爆発あり" : "爆発なし")})");
-                Net.Speak(hider, "自爆！");
-                Net.Kill(hider);
-            }
         }
 
         /// <summary>
@@ -532,9 +509,20 @@ namespace HideAndSeek
                 return; // 1 人で遊んでいる(試しているとき)
             }
             var alive = Hiders.Select(Net.Find).Where(Net.Alive).ToList();
+            bool seekerDown = !Net.Alive(seeker);
+            if (alive.Count == 0 && seekerDown)
+            {
+                Finish(null, "鬼も逃げる人も全員倒れた", "全員倒れた！ 引き分け！");
+                return;
+            }
             if (alive.Count == 0)
             {
-                Finish(false, "逃げる人が全員倒れた");
+                Finish(false, "逃げる人が全員倒れた", "逃げる人が全滅！ 鬼の勝ち！");
+                return;
+            }
+            if (seekerDown)
+            {
+                Finish(true, "鬼が倒れた", "鬼が倒れた！ 逃げる人の勝ち！");
                 return;
             }
             if (RoundDirector.instance && RoundDirector.instance.allExtractionPointsCompleted)
@@ -542,13 +530,16 @@ namespace HideAndSeek
                 PlayerAvatar home = alive.FirstOrDefault(p => p.RoomVolumeCheck && p.RoomVolumeCheck.inTruck);
                 if (home)
                 {
-                    Finish(true, $"{Net.NameOf(home)} がトラックに戻った", home);
+                    Finish(true, $"{Net.NameOf(home)} がトラックに戻った", $"{Net.NameOf(home)} がトラックに戻った！ 逃げる人の勝ち！");
                 }
             }
         }
 
-        /// <summary>勝ち負けが決まった(hidersWin: true = 逃げる人、false = 鬼、null = 中止)。</summary>
-        private static void Finish(bool? hidersWin, string reason, PlayerAvatar speaker = null)
+        /// <summary>
+        /// 勝ち負けが決まった(hidersWin: true = 逃げる人、false = 鬼、null = 中止・引き分け)。
+        /// その場で、残っている(生きている)人全員に知らせ、決めた秒数のあとレベルを終えてトラックへ移る。
+        /// </summary>
+        private static void Finish(bool? hidersWin, string reason, string announcement)
         {
             if (Phase == Phase.Over)
             {
@@ -558,24 +549,14 @@ namespace HideAndSeek
             RoundHidersWon = hidersWin;
             PlayerAvatar seeker = Seeker;
             int alive = Hiders.Select(Net.Find).Count(Net.Alive);
-            LastResult = hidersWin == true ? $"逃げる人の勝ち({alive} 人逃げ切り)"
+            LastResult = hidersWin == true ? (Net.Alive(seeker) ? $"逃げる人の勝ち({alive} 人逃げ切り)" : $"逃げる人の勝ち(鬼が倒れた。{alive} 人生き残り)")
                 : hidersWin == false ? $"鬼({NameOfId(SeekerId)})の勝ち"
-                : $"中止({reason})";
+                : reason.Contains("全員倒れた") ? "引き分け(全員倒れた)" : $"中止({reason})";
             Plugin.Log.LogInfo($"勝負あり: {LastResult}({reason})");
             RevealAll();
             Disguise.Clear(true);
-            if (hidersWin == true)
-            {
-                Net.Speak(speaker ? speaker : SemiFunc.PlayerAvatarLocal(), "逃げ切った！ 逃げる人の勝ち！");
-            }
-            else if (hidersWin == false)
-            {
-                Net.Speak(seeker ? seeker : SemiFunc.PlayerAvatarLocal(), "鬼の勝ち！");
-            }
-            else
-            {
-                Net.Speak(SemiFunc.PlayerAvatarLocal(), "鬼がいなくなったので、この回は中止！");
-            }
+            // 残っている人全員に知らせる(一人ひとりの PC でだけ、その人がしゃべる。倒れた人の PC は読み上げない)
+            Net.Announce(announcement);
             Runner.Instance.StartCoroutine(EndLater(hidersWin == true));
         }
 
@@ -663,16 +644,12 @@ namespace HideAndSeek
             {
                 lines.Add("・逃げる人は、鬼には見えない");
             }
-            string rule = Plugin.Disguise.Value && Plugin.DisguiseDurability.Value > 0 ? "・貴重品が壊れると自爆" : "";
             if (Plugin.ExtractionSeconds.Value > 0f)
             {
-                rule += (rule.Length > 0 ? "。" : "・") + $"納品所に {Mathf.RoundToInt(Plugin.ExtractionSeconds.Value)} 秒いると倒れる";
+                lines.Add($"・逃げる人は納品所に {Mathf.RoundToInt(Plugin.ExtractionSeconds.Value)} 秒いると倒れる");
             }
-            if (rule.Length > 0)
-            {
-                lines.Add(rule);
-            }
-            lines.Add("・最後の納品のあと、1 人でもトラックに戻れば逃げる人の勝ち");
+            lines.Add("・最後の納品のあと 1 人でもトラックに戻るか、鬼を倒せば逃げる人の勝ち");
+            lines.Add("・逃げる人が全滅したら鬼の勝ち");
             if (Plugin.EnemyMode.Value)
             {
                 lines.Add("・敵は納品所が 1 つ終わるごとに解き放たれる");
