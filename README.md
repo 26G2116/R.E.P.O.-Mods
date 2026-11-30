@@ -11,6 +11,7 @@
 > - **LoadProgress** – shows every player's loading progress, tracks late joiners (the host re-sends map data when they get stuck), recovers your own load when it stalls at the map stage, and can log what happens in rooms you join.
 > - **ArenaGrandPrix** – an Arena Race / Disposal Arena tournament: the host starts it with `/rg`, races and battles (alternating, races only, or battles only) award points shown in the truck, then the top scorers fight for the crown.
 > - **ArenaTweaks** – experimental arena tweaks: race items (pick up from item boxes, use with the horn: grenade, speed up, shield, gravity, a barrel-throwing Rugrat, a beam-firing clown, extra life, boost jump, photon blaster, clown summon), host horn to start the countdown, a stationary clown enemy on the race track, extra lives with countdown revives, and Disposal Arena item tuning.
+> - **HideAndSeek** – hide-and-seek: the host types `/h`, a seeker is picked in the truck, hiders are invisible to the seeker (only the seeker's PC is told they died) and appear as small valuables to grab; hiders extract as usual and win by getting back to the truck. Host-only, experimental.
 > - **ArenaRaceFixes** – fixes REPO_JP's ArenaRaceMultiplayerSpawnFix and ArenaRaceCosmeticBoxTrap after the November 2026 game update, and lines racers up on the track below the start box so large lobbies can start.
 >
 > Documentation is in Japanese. MIT licensed. Not on Thunderstore.
@@ -27,6 +28,7 @@
 | [**LoadProgress**](LoadProgress/Package/README.md) | 0.4.3 | ロードと途中参加の読み込みの進み具合を表示する。止まった途中参加の人にマップを送り直す。自分の読み込みがマップで止まったら立て直す。入った部屋の様子をログに残す | 見たい人(送り直しはホスト) |
 | [**ArenaGrandPrix**](ArenaGrandPrix/Package/README.md) | 0.2.0 | レースとバトルロワイヤルで遊ぶ大会(交互・レースだけ・バトルだけ)。順位でポイントをつけ、最後に決勝。トラックで次のレースの環境を抽選 | ホストだけ |
 | [**ArenaTweaks**](ArenaTweaks/Package/README.md) | 0.3.1 | 実験版: レースのアイテム(ボックスで拾ってクラクションで使う)・ホストのクラクションでスタート・クラウン・残機で復活・バトルロワイヤルのアイテムを調整 | ホストだけ |
+| [**HideAndSeek**](HideAndSeek/Package/README.md) | 0.1.0 | 試作: 隠れ鬼。トラックで鬼を選び、逃げる人は鬼の画面では見えず貴重品に見える。納品してトラックに戻れば逃げる人の勝ち | ホストだけ |
 | [**ArenaRaceFixes**](ArenaRaceFixes/Package/README.md) | 0.3.1 | 11 月 5 日の更新で壊れた REPO_JP さんのアリーナレース用 MOD 2 つを直す。レースのスタートを箱の下のコースの上に並べる | ホストだけ |
 | [Translation](Translation/README.md) | — | ほかの作者の MOD の英語を日本語にする翻訳表(XUnity.AutoTranslator 用) | 使いたい人 |
 
@@ -84,6 +86,13 @@ MOD の名前をクリックすると、それぞれの説明書を開けます�
 - 残機: 倒れてもカウントダウンのあと復活する(バトルロワイヤルは中央のまわりの高いところから落ちてきて 3 秒守られる。レースはトップの人の少し後ろで新しいカートに乗り、速さを合わせてブースト)
 - バトルロワイヤルに置かれるアイテムの数・確率と、中央に出る武器の間隔・種類を変える
 - 一人で試すための設定(一人でもバトルロワイヤルの床を残す)がある
+
+### HideAndSeek(隠れ鬼・試作)
+- ホストがチャットに `/h` と打つとトラックへ移り、次の鬼を選んでモニターに出す(`/h oni 名前` で指名、`/h stop` でやめる)
+- レベルが始まると、鬼の PC にだけ逃げる人が「倒れた」という合図を送って、鬼の画面から逃げる人を消す。逃げる人はトラックから離れたばらばらの場所へ飛ばす
+- 鬼は最初の 20 秒トラックから出られない。鬼の画面では逃げる人の足元に小さな貴重品がついて行き、つかむと捕まえる
+- 逃げる人は納品所に 5 秒いると倒れる。最後の納品のあと 1 人でもトラックに戻れば逃げる人の勝ち、全員捕まれば鬼の勝ち
+- どれもホストから送れるゲーム本来の合図なので、参加者は MOD なしで遊べる
 
 ### ArenaRaceFixes
 - ArenaRaceMultiplayerSpawnFix 4.0.2: 並べ直しの通信を今のゲームの形で送る。スタートの箱は大人数が入らないので、箱の下のコースの上に、元の MOD の横の人数ずつ並べる
@@ -143,6 +152,7 @@ dotnet build -c Release -p:UseCachedPublicized=true
 | `ArenaGrandPrix/` | アリーナ大会の MOD |
 | `ArenaTweaks/` | アリーナ調整(実験版)の MOD |
 | `ArenaRaceFixes/` | REPO_JP さんのアリーナレース用 MOD の修正 |
+| `HideAndSeek/` | 隠れ鬼の MOD |
 | `RepoModTemplate/` | 新しい MOD を作るときのひな形(起動ログ・設定・Harmony パッチのサンプル) |
 | `Translation/` | 日本語化の翻訳表 |
 | `Tools/` | MOD の設定項目や英語の文を抜き出すスクリプト、上のビルド用の設定 |

@@ -21,6 +21,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ArenaGrandPrix", "ArenaGran
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ArenaTweaks", "ArenaTweaks\ArenaTweaks.csproj", "{C48A27E5-A037-431A-9A7D-B25AB8A185D6}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HideAndSeek", "HideAndSeek\HideAndSeek.csproj", "{77DBEECB-F681-47F0-AEA2-264539028D32}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -139,6 +141,18 @@ Global
 		{C48A27E5-A037-431A-9A7D-B25AB8A185D6}.Release|x64.Build.0 = Release|Any CPU
 		{C48A27E5-A037-431A-9A7D-B25AB8A185D6}.Release|x86.ActiveCfg = Release|Any CPU
 		{C48A27E5-A037-431A-9A7D-B25AB8A185D6}.Release|x86.Build.0 = Release|Any CPU
+		{77DBEECB-F681-47F0-AEA2-264539028D32}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{77DBEECB-F681-47F0-AEA2-264539028D32}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{77DBEECB-F681-47F0-AEA2-264539028D32}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{77DBEECB-F681-47F0-AEA2-264539028D32}.Debug|x64.Build.0 = Debug|Any CPU
+		{77DBEECB-F681-47F0-AEA2-264539028D32}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{77DBEECB-F681-47F0-AEA2-264539028D32}.Debug|x86.Build.0 = Debug|Any CPU
+		{77DBEECB-F681-47F0-AEA2-264539028D32}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{77DBEECB-F681-47F0-AEA2-264539028D32}.Release|Any CPU.Build.0 = Release|Any CPU
+		{77DBEECB-F681-47F0-AEA2-264539028D32}.Release|x64.ActiveCfg = Release|Any CPU
+		{77DBEECB-F681-47F0-AEA2-264539028D32}.Release|x64.Build.0 = Release|Any CPU
+		{77DBEECB-F681-47F0-AEA2-264539028D32}.Release|x86.ActiveCfg = Release|Any CPU
+		{77DBEECB-F681-47F0-AEA2-264539028D32}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
