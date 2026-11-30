@@ -92,6 +92,12 @@ namespace HideAndSeek
                 }
                 return;
             }
+            if (Game.Enabled && type != RunManager.ChangeLevelType.Normal && SemiFunc.RunIsLevel())
+            {
+                // ショップへ直接など: 一時的なアップグレードと出した持ち物を、ゲームが記録を保存する前に片づける
+                Game.Cleanup(false);
+                return;
+            }
             if (!Game.Enabled || type != RunManager.ChangeLevelType.Normal)
             {
                 return;

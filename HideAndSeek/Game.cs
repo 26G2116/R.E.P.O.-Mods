@@ -40,6 +40,7 @@ namespace HideAndSeek
         private static float nextLockSpeech;
         private static LevelGenerator setupFor;
         private static int round; // レベルを離れる・やめるたびに増やす(待っている途中の処理を止めるため)
+        private static float seekerTumbleSince = -1f;
 
         internal static PlayerAvatar Seeker => Net.Find(SeekerId);
 
@@ -174,6 +175,8 @@ namespace HideAndSeek
             RoundHidersWon = null;
             setupFor = null;
             round++;
+            Enemies.OnDepart();
+            Loadout.ClearSeekerInventory(SeekerId);
             Plugin.Log.LogInfo($"出発: 鬼は {NameOfId(SeekerId)}");
         }
 
@@ -194,6 +197,10 @@ namespace HideAndSeek
                 setupFor = lg;
                 runner.StartCoroutine(Setup(lg));
                 return;
+            }
+            if (SemiFunc.RunIsLevel())
+            {
+                Enemies.Tick(); // 納品所が終わるたびに敵を解き放つ(勝負がついたあとも)
             }
             if (!SemiFunc.RunIsLevel() || (Phase != Phase.Setup && Phase != Phase.Hiding && Phase != Phase.Seeking))
             {
@@ -222,8 +229,67 @@ namespace HideAndSeek
             }
             Rehide(seeker);
             ExtractionRule(seeker);
+            SelfDestructBroken();
             Valuables.Tick(seeker, Phase == Phase.Seeking);
+            Loadout.Tick(seeker);
+            ShortenSeekerTumble(seeker);
             CheckWin(seeker);
+        }
+
+        /// <summary>貴重品の耐久値が 0 になった逃げる人を自爆させる。</summary>
+        private static void SelfDestructBroken()
+        {
+            List<string> broken = Disguise.PopBroken();
+            if (broken == null)
+            {
+                return;
+            }
+            foreach (string id in broken)
+            {
+                PlayerAvatar hider = Net.Find(id);
+                if (!Net.Alive(hider))
+                {
+                    continue;
+                }
+                bool boom = Plugin.SelfDestructExplosion.Value && Effects.EggExplosion(hider.transform.position + Vector3.up * 0.5f);
+                Plugin.Log.LogInfo($"{Net.NameOf(hider)} の貴重品が壊れたので自爆します({(boom ? "爆発あり" : "爆発なし")})");
+                Net.Speak(hider, "自爆！");
+                Net.Kill(hider);
+            }
+        }
+
+        /// <summary>
+        /// 鬼が転倒させられたら、起き上がれるまでの時間を早く減らし、決まった秒数で起き上がらせる(自分で転んだときは何もしない)。
+        /// 転倒はホストが決めている(PlayerTumble の時間もホストの PC にある)。
+        /// </summary>
+        private static void ShortenSeekerTumble(PlayerAvatar seeker)
+        {
+            PlayerTumble tumble = seeker ? seeker.tumble : null;
+            if (!tumble || !tumble.isTumbling || tumble.isPlayerInputTriggered || seeker.isDisabled)
+            {
+                seekerTumbleSince = -1f;
+                return;
+            }
+            if (seekerTumbleSince < 0f)
+            {
+                seekerTumbleSince = Time.time;
+            }
+            float speed = Plugin.SeekerTumbleSpeed.Value;
+            if (speed > 1f)
+            {
+                float extra = Time.deltaTime * (speed - 1f);
+                tumble.tumbleOverrideTimer = Mathf.Max(0f, tumble.tumbleOverrideTimer - extra);
+                tumble.tumbleStunTimer = Mathf.Max(0f, tumble.tumbleStunTimer - extra);
+            }
+            float max = Plugin.SeekerTumbleMaxSeconds.Value;
+            if (max > 0f && Time.time - seekerTumbleSince >= max && (!tumble.physGrabObject || tumble.physGrabObject.playerGrabbing.Count == 0))
+            {
+                tumble.tumbleOverrideTimer = 0f;
+                tumble.tumbleStunTimer = 0f;
+                tumble.TumbleSet(false, false);
+                seekerTumbleSince = -1f;
+                Plugin.Log.LogInfo("鬼を起き上がらせました");
+            }
         }
 
         /// <summary>物理の更新ごと(ホスト): 貴重品の見た目を動かし、鬼がつかんだら捕まえる。</summary>
@@ -237,10 +303,19 @@ namespace HideAndSeek
             PlayerAvatar caught = Disguise.FixedTick(seeker, Phase == Phase.Seeking);
             if (caught)
             {
-                Plugin.Log.LogInfo($"{Net.NameOf(seeker)} が {Net.NameOf(caught)} を捕まえました");
-                Disguise.Remove(Net.IdOf(caught));
-                Net.Kill(caught);
-                Net.Speak(seeker, $"{Net.NameOf(caught)}、みーつけた！");
+                if (Plugin.GrabKills.Value)
+                {
+                    Plugin.Log.LogInfo($"{Net.NameOf(seeker)} が {Net.NameOf(caught)} を捕まえました");
+                    Disguise.Remove(Net.IdOf(caught));
+                    Net.Kill(caught);
+                    Net.Speak(seeker, $"{Net.NameOf(caught)}、みーつけた！");
+                }
+                else
+                {
+                    Plugin.Log.LogInfo($"{Net.NameOf(seeker)} が {Net.NameOf(caught)} の貴重品をつかんだので、転ばせます");
+                    Net.Tumble(caught, Plugin.GrabTumbleSeconds.Value);
+                    Net.Speak(seeker, $"{Net.NameOf(caught)}、みーつけた！");
+                }
             }
         }
 
@@ -326,6 +401,19 @@ namespace HideAndSeek
                     }
                 }
             }
+            // 4. 鬼の強化・敵から見えない・持ち物、逃げる人の生存人数・麻酔銃
+            Enemies.SetSeekerUnseen(seeker);
+            Enemies.HideSpawned();
+            Boosts.GrantSeeker(seeker);
+            foreach (PlayerAvatar hider in hiders)
+            {
+                if (Net.Alive(hider))
+                {
+                    Boosts.GrantHider(hider);
+                }
+            }
+            Loadout.Start(seeker, hiders);
+
             Phase = Time.time < lockUntil ? Phase.Hiding : Phase.Seeking;
             if (Phase == Phase.Seeking)
             {
@@ -526,6 +614,25 @@ namespace HideAndSeek
         internal static void Cleanup(bool destroyDisguises)
         {
             round++;
+            // 一時的なアップグレードを戻し、出した持ち物を一覧から消す(ゲームが記録を保存する前に)
+            try
+            {
+                Boosts.RevokeAll();
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError($"アップグレードを戻せませんでした: {e}");
+            }
+            try
+            {
+                Loadout.Cleanup();
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError($"持ち物を片づけられませんでした: {e}");
+            }
+            Enemies.Cleanup();
+            seekerTumbleSince = -1f;
             LocalHide.Clear();
             Disguise.Clear(destroyDisguises);
             Hiders.Clear();
@@ -546,20 +653,47 @@ namespace HideAndSeek
             {
                 lines.Add($"前回: <color=#FFD700>{Escape(LastResult)}</color>");
             }
-            lines.Add($"・鬼は最初の {Mathf.RoundToInt(Plugin.SeekerLockSeconds.Value)} 秒、トラックから出られない");
-            if (Plugin.HideFromSeeker.Value)
+            lines.Add($"・鬼は最初の {Mathf.RoundToInt(Plugin.SeekerLockSeconds.Value)} 秒トラックから出られない" +
+                      (Plugin.SeekerUnseen.Value ? "。敵に見つからない" : ""));
+            if (Plugin.HideFromSeeker.Value && Plugin.Disguise.Value)
             {
-                lines.Add(Plugin.Disguise.Value ? "・逃げる人は、鬼には貴重品に見える" : "・逃げる人は、鬼には見えない");
+                lines.Add(Plugin.GrabKills.Value ? "・逃げる人は鬼には貴重品に見える。つかまれると倒れる" : "・逃げる人は鬼には貴重品に見える。つかまれると転ぶ");
             }
-            if (Plugin.Disguise.Value)
+            else if (Plugin.HideFromSeeker.Value)
             {
-                lines.Add("・鬼は逃げる人の貴重品をつかむと捕まえる");
+                lines.Add("・逃げる人は、鬼には見えない");
             }
+            string rule = Plugin.Disguise.Value && Plugin.DisguiseDurability.Value > 0 ? "・貴重品が壊れると自爆" : "";
             if (Plugin.ExtractionSeconds.Value > 0f)
             {
-                lines.Add($"・逃げる人は納品所に {Mathf.RoundToInt(Plugin.ExtractionSeconds.Value)} 秒いると倒れる");
+                rule += (rule.Length > 0 ? "。" : "・") + $"納品所に {Mathf.RoundToInt(Plugin.ExtractionSeconds.Value)} 秒いると倒れる";
+            }
+            if (rule.Length > 0)
+            {
+                lines.Add(rule);
             }
             lines.Add("・最後の納品のあと、1 人でもトラックに戻れば逃げる人の勝ち");
+            if (Plugin.EnemyMode.Value)
+            {
+                lines.Add("・敵は納品所が 1 つ終わるごとに解き放たれる");
+            }
+            var gear = new List<string>();
+            if (Plugin.SeekerWeapons.Value || Plugin.GrenadeSeconds.Value > 0f)
+            {
+                gear.Add("鬼: " + string.Join("・", new[]
+                {
+                    Plugin.SeekerWeapons.Value ? "銃・フォトンブラスター" : null,
+                    Plugin.GrenadeSeconds.Value > 0f ? "グレネード" : null,
+                }.Where(x => x != null)));
+            }
+            if (Plugin.HiderTranq.Value)
+            {
+                gear.Add("逃げる人: 麻酔銃");
+            }
+            if (gear.Count > 0)
+            {
+                lines.Add("・" + string.Join(" / ", gear));
+            }
             if (Plugin.SeekerMapShowsAll.Value)
             {
                 lines.Add("・鬼のマップには貴重品が全部出る");

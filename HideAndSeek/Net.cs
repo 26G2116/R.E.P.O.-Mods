@@ -63,6 +63,39 @@ namespace HideAndSeek
         }
 
         /// <summary>
+        /// 全員へのお知らせ: 一人ひとりに、自分の PC でだけ自分がしゃべるようにする(ほかの人の PC には送らないので、居場所は分からない)。
+        /// </summary>
+        internal static void Announce(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+            foreach (PlayerAvatar player in SemiFunc.PlayerGetAll())
+            {
+                if (!player || player.isDisabled)
+                {
+                    continue;
+                }
+                try
+                {
+                    if (!SemiFunc.IsMultiplayer() || player.isLocal)
+                    {
+                        player.ChatMessageSpeak(text, false, "ja-JP");
+                    }
+                    else if (player.photonView && player.photonView.Owner != null)
+                    {
+                        player.photonView.RPC("ChatMessageSendRPC", player.photonView.Owner, text, false, "ja-JP");
+                    }
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogWarning($"お知らせを送れませんでした: {e.Message}");
+                }
+            }
+        }
+
+        /// <summary>
         /// プレイヤーにしゃべらせる。ただし鬼の PC には送らない(鬼の画面で見えなくしている人の声で、居場所が分からないように)。
         /// </summary>
         internal static void SpeakExcept(PlayerAvatar player, string text, PlayerAvatar except)
@@ -172,6 +205,30 @@ namespace HideAndSeek
             catch (Exception e)
             {
                 Plugin.Log.LogWarning($"{NameOf(player)} を移動できませんでした: {e.Message}");
+            }
+        }
+
+        /// <summary>
+        /// プレイヤーを転ばせ、seconds 秒は起き上がれないようにする。
+        /// 転倒はホストが決めて全員に送る(PlayerTumble.TumbleSet / OverrideTumbleHold はホストの処理)。
+        /// </summary>
+        internal static void Tumble(PlayerAvatar player, float seconds)
+        {
+            if (!Alive(player) || !player.tumble)
+            {
+                return;
+            }
+            try
+            {
+                player.tumble.TumbleSet(true, false);
+                if (seconds > 0f)
+                {
+                    player.tumble.OverrideTumbleHold(seconds);
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning($"{NameOf(player)} を転ばせられませんでした: {e.Message}");
             }
         }
 
