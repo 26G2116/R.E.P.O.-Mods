@@ -91,6 +91,10 @@ namespace HideAndSeek
                 {
                     HideOnHost(go);
                 }
+                else
+                {
+                    IgnoreBody(go, hider);
+                }
                 if (obj.impactDetector)
                 {
                     // 爆発などの「物を消す」当たり方でも消えないようにする
@@ -249,6 +253,42 @@ namespace HideAndSeek
             foreach (Collider collider in go.GetComponentsInChildren<Collider>(true))
             {
                 collider.isTrigger = true;
+            }
+        }
+
+        /// <summary>
+        /// 鬼がホストのとき: ホストの PC では、鬼がつかめるように見た目の貴重品をふつうの当たり判定のままにする。
+        /// ただし、逃げる人の転倒用の体(転んでいる間の物理はホストの PC で動く)に当たると、足元の貴重品に押されて飛ばされるので、
+        /// その人の転倒用の体とアバターの当たり判定とは、ぶつからないようにする(ホストの PC の中だけの設定)。
+        /// </summary>
+        private static void IgnoreBody(GameObject go, PlayerAvatar hider)
+        {
+            try
+            {
+                var mine = go.GetComponentsInChildren<Collider>(true);
+                var body = new List<Collider>();
+                if (hider.tumble && hider.tumble.colliders != null)
+                {
+                    body.AddRange(hider.tumble.colliders.Where(c => c));
+                }
+                if (hider.playerAvatarCollision && hider.playerAvatarCollision.Collider)
+                {
+                    body.Add(hider.playerAvatarCollision.Collider);
+                }
+                foreach (Collider a in mine)
+                {
+                    foreach (Collider b in body)
+                    {
+                        if (a && b)
+                        {
+                            Physics.IgnoreCollision(a, b, true);
+                        }
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogDebug($"当たり判定を外せませんでした: {e.Message}");
             }
         }
 
