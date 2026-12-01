@@ -11,7 +11,7 @@
 > - **LoadProgress** – shows every player's loading progress, tracks late joiners (the host re-sends map data when they get stuck), recovers your own load when it stalls at the map stage, and can log what happens in rooms you join.
 > - **ArenaGrandPrix** – an Arena Race / Disposal Arena tournament: the host starts it with `/rg`, races and battles (alternating, races only, or battles only) award points shown in the truck, then the top scorers fight for the crown.
 > - **ArenaTweaks** – experimental arena tweaks: race items (pick up from item boxes, use with the horn: grenade, speed up, shield, gravity, a barrel-throwing Rugrat, a beam-firing clown, extra life, boost jump, photon blaster, clown summon), host horn to start the countdown, a stationary clown enemy on the race track, extra lives with countdown revives, and Disposal Arena item tuning.
-> - **HideAndSeek** – hide-and-seek: the host types `/h`, a seeker is picked in the truck, hiders are invisible to the seeker (only the seeker's PC is told they died) and appear as small valuables to grab; hiders extract as usual and win by getting back to the truck. Host-only, experimental.
+> - **HideAndSeek** – hide-and-seek: the host types `/h`, one or more seekers are picked in the truck, and hiders are invisible to seekers (only the seekers' PCs are told they died). Seekers see them as small valuables that swap now and then. Seekers get boosts and weapons and are teleported around the map. Enemies are released one per completed extraction. Quotas scale with the player count and rise per extraction. Revives and grab beams are hidden from seekers, and dropped gear is kept. Hiders win by getting back to the truck after the last extraction. Host-only, experimental.
 > - **ArenaRaceFixes** – fixes REPO_JP's ArenaRaceMultiplayerSpawnFix and ArenaRaceCosmeticBoxTrap after the November 2026 game update, and lines racers up on the track below the start box so large lobbies can start.
 >
 > Documentation is in Japanese. MIT licensed. Not on Thunderstore.
@@ -28,7 +28,7 @@
 | [**LoadProgress**](LoadProgress/Package/README.md) | 0.4.3 | ロードと途中参加の読み込みの進み具合を表示する。止まった途中参加の人にマップを送り直す。自分の読み込みがマップで止まったら立て直す。入った部屋の様子をログに残す | 見たい人(送り直しはホスト) |
 | [**ArenaGrandPrix**](ArenaGrandPrix/Package/README.md) | 0.2.0 | レースとバトルロワイヤルで遊ぶ大会(交互・レースだけ・バトルだけ)。順位でポイントをつけ、最後に決勝。トラックで次のレースの環境を抽選 | ホストだけ |
 | [**ArenaTweaks**](ArenaTweaks/Package/README.md) | 0.3.1 | 実験版: レースのアイテム(ボックスで拾ってクラクションで使う)・ホストのクラクションでスタート・クラウン・残機で復活・バトルロワイヤルのアイテムを調整 | ホストだけ |
-| [**HideAndSeek**](HideAndSeek/Package/README.md) | 0.2.8 | 試作: 隠れ鬼。トラックで鬼を選び、逃げる人は鬼の画面では見えず貴重品に見える。鬼は強化と武器、敵は納品所ごとに解き放つ。納品してトラックに戻れば逃げる人の勝ち | ホストだけ |
+| [**HideAndSeek**](HideAndSeek/Package/README.md) | 0.2.8 | 試作: 隠れ鬼。トラックで鬼(人数は設定)を選び、逃げる人は鬼の画面では見えず、ときどき変わる貴重品に見える。鬼は強化と武器を持ち、ときどきランダムな場所へ飛ばされる。敵は納品所ごとに解き放つ。納品してトラックに戻れば逃げる人の勝ち | ホストだけ |
 | [**ArenaRaceFixes**](ArenaRaceFixes/Package/README.md) | 0.3.1 | 11 月 5 日の更新で壊れた REPO_JP さんのアリーナレース用 MOD 2 つを直す。レースのスタートを箱の下のコースの上に並べる | ホストだけ |
 | [Translation](Translation/README.md) | — | ほかの作者の MOD の英語を日本語にする翻訳表(XUnity.AutoTranslator 用) | 使いたい人 |
 
@@ -88,10 +88,26 @@ MOD の名前をクリックすると、それぞれの説明書を開けます�
 - 一人で試すための設定(一人でもバトルロワイヤルの床を残す)がある
 
 ### HideAndSeek(隠れ鬼・試作)
-- ホストがチャットに `/h` と打つとトラックへ移り、次の鬼を選んでモニターに出す(`/h oni 名前` で指名、`/h stop` でやめる)
-- レベルが始まると、鬼の PC にだけ逃げる人が「倒れた」という合図を送って、鬼の画面から逃げる人を消す。逃げる人はトラックから離れたばらばらの場所へ飛ばす
-- 鬼は最初の 20 秒トラックから出られない。鬼の画面では逃げる人の足元に小さな貴重品がついて行き、つかむと捕まえる
-- 逃げる人は納品所に 5 秒いると倒れる。最後の納品のあと 1 人でもトラックに戻れば逃げる人の勝ち、全員捕まれば鬼の勝ち
+- ホストがチャットに `/h` と打つとトラックへ移り、次の鬼を選んでモニターに出す
+  - 鬼の人数は設定で変えられる
+  - `/h oni 名前1、名前2` で指名、`/h lv 番号` で次のレベルの番号、`/h stop` でやめる
+- レベルが始まると、次のことが起こる
+  - 鬼の PC にだけ逃げる人が「倒れた」という合図を送って、鬼の画面から逃げる人を消す
+  - 逃げる人をトラックから離れたばらばらの場所へ飛ばす
+  - 全員の体力を満タンにし、逃げる人の最大体力は 50 にする
+- 鬼の画面では、逃げる人の足元(地面)に小さな貴重品がついて行く
+  - 貴重品はときどき別の物に変わる
+  - 鬼がつかむと、その逃げる人は転ぶ
+  - 鬼が本物の貴重品をつかむと、アップスクリームのように吹っ飛ぶ
+- 鬼は強化され、銃・フォトンブラスター・グレネードを持ち、敵に見つからない。最初の 20 秒はトラックから出られず、そのあとはときどきランダムな場所へ飛ばされる
+- 敵は強い敵だけで、納品所が 1 か所終わるごとに解き放つ
+- 納品額
+  - 人数に合わせて減る
+  - 後の納品所ほど多い(合計は同じ)
+  - 逃げる人は納品所に 5 秒いると倒れる
+- 勝ち負け: 最後の納品のあと 1 人でもトラックに戻るか、鬼を全員倒せば逃げる人の勝ち。逃げる人が全滅すれば鬼の勝ち
+- 逃げる人が生き返っても、鬼の画面には出さない。つかむ線も鬼の画面から消す
+- 倒れた人の持ち物は落とさずに預かり、生き返ったら戻す
 - どれもホストから送れるゲーム本来の合図なので、参加者は MOD なしで遊べる
 
 ### ArenaRaceFixes
@@ -102,7 +118,7 @@ MOD の名前をクリックすると、それぞれの説明書を開けます�
 | MOD | 組み合わせたときの動き |
 |---|---|
 | [REPOConfig](https://thunderstore.io/c/repo/p/REPOModding/REPOConfig/) | ゲーム中に設定を変えられる(MonsterTweaks はすぐ反映) |
-| LateJoinNow などの途中参加 MOD | AIMonsters は、途中参加の人の読み込み中は味方のローブを隠す(読み込みが終わらない問題の対策)。LoadProgress は読み込みの進み具合を表示し、止まったらマップを送り直す。LateJoinNow が新しいレベルのパーツの合図を前のレベルの分と取り違えて捨て、参加者の PC が「マップ受信」で止まるのも防ぐ(0.4.3) |
+| LateJoinNow などの途中参加 MOD | HideAndSeek は、途中で入った人の画面から逃げる人の見た目の貴重品を消し、入り直した逃げる人・鬼の画面では隠し直す(途中で入った人は次のレベルから加わる)。AIMonsters は、途中参加の人の読み込み中は味方のローブを隠す(読み込みが終わらない問題の対策)。LoadProgress は読み込みの進み具合を表示し、止まったらマップを送り直す。LateJoinNow が新しいレベルのパーツの合図を前のレベルの分と取り違えて捨て、参加者の PC が「マップ受信」で止まるのも防ぐ(0.4.3) |
 | ArenaGrandPrix + ArenaTweaks | 残機で復活した人は、最後に倒れた時刻で順位がつく。決勝で観戦になった人は復活しない。トラックで抽選した次のレースの環境が、次のレースで効く |
 | ArenaGrandPrix / ArenaTweaks + REPO_JP さんのアリーナレース用 MOD | ArenaRaceMultiplayerSpawnFix と ArenaRaceCosmeticBoxTrap は今のゲームでは壊れているので、ArenaRaceFixes も入れる。ArenaRaceSpeedBoost はそのまま使える |
 | MonsterTweaks + AIMonsters | AI が動かしている敵は、MonsterTweaks の行動の強化を止める(速さ・視界の強化はそのまま)。ヒドゥンは味方のローブの所へは運ばない |

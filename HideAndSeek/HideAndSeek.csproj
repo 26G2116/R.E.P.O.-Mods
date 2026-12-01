@@ -49,7 +49,7 @@
   <PropertyGroup>
     <TsAuthor>shunm</TsAuthor>
     <TsName>$(AssemblyName)</TsName>
-    <TsDescription>Hide-and-seek: one seeker per level, hiders are invisible to the seeker and look like valuables, extract and get back to the truck to win. Host-only.</TsDescription>
+    <TsDescription>Hide-and-seek: seekers hunt hiders who are invisible to them and look like swapping valuables. Seeker boosts and weapons, enemies released per extraction, scaled quotas, hidden revives. Host-only.</TsDescription>
     <TsDependencies>"BepInEx-BepInExPack-5.4.2305"</TsDependencies>
     <TsStageDir>$(MSBuildProjectDirectory)\obj\package</TsStageDir>
     <TsDistDir>$(MSBuildProjectDirectory)\..\dist</TsDistDir>
