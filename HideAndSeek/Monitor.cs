@@ -110,6 +110,7 @@ namespace HideAndSeek
             int size = CurrentMaxSize();
             int contentLines = lines.Count;
             string diagnosis = "測定できませんでした";
+            bool overlaps = false;
             using (var probe = MonitorProbe.Create())
             {
                 if (probe != null)
@@ -117,11 +118,11 @@ namespace HideAndSeek
                     for (;; size -= 5)
                     {
                         contentLines = probe.CountLines(Format(lines, size));
-                        bool fits = contentLines <= 11 && probe.Fits(size, Plugin.MonitorLineHeight.Value, contentLines + 1)
-                                    && probe.FitsText(Flush(12, size) + "\n" + Format(lines, size));
-                        diagnosis = probe.Describe(size, Plugin.MonitorLineHeight.Value);
+                        bool fits = contentLines <= 11 && probe.Fits(size, contentLines + 1) && probe.FitsText(Compose(lines, size));
+                        diagnosis = probe.Describe(size);
                         if (fits || size - 5 < MinSize)
                         {
+                            overlaps = probe.Overlaps(Format(lines, size));
                             break;
                         }
                     }
@@ -129,27 +130,22 @@ namespace HideAndSeek
             }
             lastSize = size;
             Plugin.Log.LogInfo($"モニター: 文字 {size}%、{contentLines} 行({diagnosis})");
-            return Flush(12, size) + "\n" + Format(lines, size);
-        }
-
-        /// <summary>見えない、とても薄い行(古い文章を押し出す用)。最後の 1 行だけは、ふつうの行の間隔にする。</summary>
-        private static string Flush(int count, int size)
-        {
-            var parts = new List<string>();
-            for (int i = 0; i < count; i++)
+            if (overlaps)
             {
-                int height = i == count - 1 ? MonitorProbe.ScaledLineHeight(Plugin.MonitorLineHeight.Value, size) : 1;
-                parts.Add($"<line-height={height}%><size=1%><color=#00000000>.</color></size>");
+                Plugin.Log.LogWarning("モニター: 行が重なって見えるかもしれません(測った行の間隔が文字の高さより狭い)");
             }
-            return string.Join("\n", parts);
+            return Compose(lines, size);
         }
 
-        /// <summary>上から 1 行ずつ消えても効き目が残るように、行ごとに大きさと行の高さを指定する。</summary>
-        private static string Format(List<string> lines, int size)
-        {
-            string lineHeight = $"<line-height={MonitorProbe.ScaledLineHeight(Plugin.MonitorLineHeight.Value, size)}%>";
-            var text = string.Join("\n", lines.Select(l => size >= 100 ? lineHeight + l : $"{lineHeight}<size={size}%>{l}</size>"));
-            return text + "</line-height>";
-        }
+        /// <summary>押し出し用の行 12 行のあとに、中身の行。</summary>
+        private static string Compose(List<string> lines, int size) =>
+            MonitorProbe.Join(FlushLines(12).Concat(lines.Select(l => MonitorProbe.Sized(l, size))));
+
+        /// <summary>見えない、とても小さい行(古い文章を押し出す用。改行も小さい文字の中に入れるので、ほとんど高さがない)。</summary>
+        private static IEnumerable<string> FlushLines(int count) =>
+            Enumerable.Repeat(MonitorProbe.Sized("<color=#00000000>.</color>", 1), count);
+
+        /// <summary>中身の行(上から 1 行ずつ消えても崩れないように、行ごとに大きさを指定する)。</summary>
+        private static string Format(List<string> lines, int size) => MonitorProbe.Join(lines.Select(l => MonitorProbe.Sized(l, size)));
     }
 }

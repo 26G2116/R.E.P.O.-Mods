@@ -35,6 +35,14 @@ namespace HideAndSeek
         private static readonly HashSet<string> Hiders = new HashSet<string>();
         private static readonly Dictionary<string, float> InExtractionSince = new Dictionary<string, float>();
         private static readonly Dictionary<string, float> RehideAt = new Dictionary<string, float>();
+        /// <summary>逃げる人のキャラ(抜けて入り直すと別のキャラになる)。</summary>
+        private static readonly Dictionary<string, int> HiderAvatars = new Dictionary<string, int>();
+        /// <summary>入り直した逃げる人(トラックで出てくる)。一度トラックの外に出るまで「トラックに戻った」に数えない。</summary>
+        private static readonly HashSet<string> MustLeaveTruck = new HashSet<string>();
+        private static float truckSince;
+        private static float nextSeekerMissingSince = -1f;
+        private static int monitorHiders = -1;   // モニターの納品額の割合を計算したときの逃げる人の数
+        private static int requestedHiders = -1; // この人数で書き直しを頼んだ
         private static float lockUntil;
         private static float nextLockTeleport;
         private static float nextLockSpeech;
@@ -136,6 +144,10 @@ namespace HideAndSeek
             }
             Cleanup(false);
             Phase = Phase.Truck;
+            truckSince = Time.time;
+            nextSeekerMissingSince = -1f;
+            monitorHiders = -1;
+            requestedHiders = -1;
             if (!NextSeekerManual || !Net.Find(NextSeekerId))
             {
                 PickNextSeeker();
@@ -190,6 +202,11 @@ namespace HideAndSeek
             {
                 return;
             }
+            if (SemiFunc.RunIsLobby())
+            {
+                LobbyTick();
+                return;
+            }
             LevelGenerator lg = LevelGenerator.Instance;
             if (Phase == Phase.Waiting && SemiFunc.RunIsLevel() && lg && lg.Generated && setupFor != lg &&
                 GameDirector.instance && GameDirector.instance.currentState == GameDirector.gameState.Main)
@@ -209,9 +226,17 @@ namespace HideAndSeek
             PlayerAvatar seeker = Seeker;
             if (!seeker)
             {
-                if (Phase != Phase.Setup) // 準備中は、準備が鬼を決め直す
+                // 鬼が部屋から抜けた(鬼の側が全滅したのと同じ)。準備の始めなら、準備が鬼を決め直す
+                if (Phase != Phase.Setup)
                 {
-                    Finish(null, "鬼がいなくなった", "鬼がいなくなったので、この回は中止！");
+                    if (Hiders.Select(Net.Find).Any(Net.Alive))
+                    {
+                        Finish(true, "鬼が抜けた", "鬼がいなくなった！ 逃げる人の勝ち！");
+                    }
+                    else
+                    {
+                        Finish(null, "鬼が抜けた", "鬼がいなくなったので、この回はおしまい！");
+                    }
                 }
                 return;
             }
@@ -227,6 +252,7 @@ namespace HideAndSeek
             {
                 return;
             }
+            WatchRejoin();
             Rehide(seeker);
             ExtractionRule(seeker);
             Valuables.Tick(seeker, Phase == Phase.Seeking);
@@ -329,9 +355,12 @@ namespace HideAndSeek
             SeekerCount[SeekerId] = (SeekerCount.TryGetValue(SeekerId, out int n) ? n : 0) + 1;
             NameOfId(SeekerId);
             var hiders = players.Where(p => p != seeker && Net.Alive(p)).ToList();
+            HiderAvatars.Clear();
+            MustLeaveTruck.Clear();
             foreach (PlayerAvatar hider in hiders)
             {
                 Hiders.Add(Net.IdOf(hider));
+                HiderAvatars[Net.IdOf(hider)] = hider.GetInstanceID();
                 NameOfId(Net.IdOf(hider));
             }
             Plugin.Log.LogInfo($"隠れ鬼の始まり: 鬼 {Net.NameOf(seeker)}、逃げる人 {hiders.Count} 人");
@@ -517,7 +546,15 @@ namespace HideAndSeek
             }
             if (alive.Count == 0)
             {
-                Finish(false, "逃げる人が全員倒れた", "逃げる人が全滅！ 鬼の勝ち！");
+                // 倒れた人も抜けた人も「残っていない」。全員抜けたときは言い方だけ変える
+                if (Hiders.Any(id => Net.Find(id)))
+                {
+                    Finish(false, "逃げる人が全員倒れた", "逃げる人が全滅！ 鬼の勝ち！");
+                }
+                else
+                {
+                    Finish(false, "逃げる人が全員抜けた", "逃げる人がいなくなった！ 鬼の勝ち！");
+                }
                 return;
             }
             if (seekerDown)
@@ -525,9 +562,19 @@ namespace HideAndSeek
                 Finish(true, "鬼が倒れた", "鬼が倒れた！ 逃げる人の勝ち！");
                 return;
             }
+            if (MustLeaveTruck.Count > 0)
+            {
+                foreach (PlayerAvatar p in alive)
+                {
+                    if (p.RoomVolumeCheck && !p.RoomVolumeCheck.inTruck)
+                    {
+                        MustLeaveTruck.Remove(Net.IdOf(p));
+                    }
+                }
+            }
             if (RoundDirector.instance && RoundDirector.instance.allExtractionPointsCompleted)
             {
-                PlayerAvatar home = alive.FirstOrDefault(p => p.RoomVolumeCheck && p.RoomVolumeCheck.inTruck);
+                PlayerAvatar home = alive.FirstOrDefault(p => p.RoomVolumeCheck && p.RoomVolumeCheck.inTruck && !MustLeaveTruck.Contains(Net.IdOf(p)));
                 if (home)
                 {
                     Finish(true, $"{Net.NameOf(home)} がトラックに戻った", $"{Net.NameOf(home)} がトラックに戻った！ 逃げる人の勝ち！");
@@ -549,7 +596,9 @@ namespace HideAndSeek
             RoundHidersWon = hidersWin;
             PlayerAvatar seeker = Seeker;
             int alive = Hiders.Select(Net.Find).Count(Net.Alive);
-            LastResult = hidersWin == true ? (Net.Alive(seeker) ? $"逃げる人の勝ち({alive} 人逃げ切り)" : $"逃げる人の勝ち(鬼が倒れた。{alive} 人生き残り)")
+            LastResult = hidersWin == true
+                    ? (!seeker ? $"逃げる人の勝ち(鬼が抜けた。{alive} 人生き残り)"
+                        : Net.Alive(seeker) ? $"逃げる人の勝ち({alive} 人逃げ切り)" : $"逃げる人の勝ち(鬼が倒れた。{alive} 人生き残り)")
                 : hidersWin == false ? $"鬼({NameOfId(SeekerId)})の勝ち"
                 : reason.Contains("全員倒れた") ? "引き分け(全員倒れた)" : $"中止({reason})";
             Plugin.Log.LogInfo($"勝負あり: {LastResult}({reason})");
@@ -617,18 +666,87 @@ namespace HideAndSeek
             LocalHide.Clear();
             Disguise.Clear(destroyDisguises);
             Hiders.Clear();
+            HiderAvatars.Clear();
+            MustLeaveTruck.Clear();
             InExtractionSince.Clear();
             RehideAt.Clear();
             setupFor = null;
         }
 
+        /// <summary>
+        /// トラックにいる間(ホスト): 次の鬼が部屋から抜けたら選び直す。人数が変わったら、モニター(納品額の割合)を書き直す。
+        /// 着いた直後は、まだ全員のキャラが出ていないことがあるので少し待つ。
+        /// </summary>
+        private static void LobbyTick()
+        {
+            if (Phase != Phase.Truck)
+            {
+                return;
+            }
+            // モニターに書いた割合と、今の人数で計算した割合がずれたら書き直す(部屋の人数は着いた直後から正しい)
+            int count = Haul.HidersNow();
+            if (Plugin.HaulByPlayers.Value && monitorHiders >= 0 && count != monitorHiders && count != requestedHiders)
+            {
+                requestedHiders = count;
+                MonitorVersion++;
+            }
+            if (Time.time - truckSince < 8f)
+            {
+                return;
+            }
+            if (string.IsNullOrEmpty(NextSeekerId) || Net.Find(NextSeekerId))
+            {
+                nextSeekerMissingSince = -1f;
+                return;
+            }
+            if (nextSeekerMissingSince < 0f)
+            {
+                nextSeekerMissingSince = Time.time;
+                return;
+            }
+            if (Time.time - nextSeekerMissingSince < 3f)
+            {
+                return;
+            }
+            nextSeekerMissingSince = -1f;
+            string left = NameOfId(NextSeekerId);
+            PickNextSeeker();
+            Plugin.Log.LogInfo($"次の鬼 {left} が抜けたので、選び直しました");
+            Net.Speak(SemiFunc.PlayerAvatarLocal(), $"{left} が抜けたので、鬼を選び直し！ 次の鬼は {NameOfId(NextSeekerId)}！");
+        }
+
+        /// <summary>
+        /// 逃げる人が部屋から抜けて入り直した(途中参加の MOD)ら、新しいキャラを鬼の画面からまた隠し、貴重品の見た目を出し直す。
+        /// 抜けている間は、倒れた人と同じく「残っていない」と数える(CheckWin)。
+        /// </summary>
+        private static void WatchRejoin()
+        {
+            foreach (string id in Hiders)
+            {
+                PlayerAvatar player = Net.Find(id);
+                if (!player)
+                {
+                    continue;
+                }
+                int avatar = player.GetInstanceID();
+                if (HiderAvatars.TryGetValue(id, out int known) && known == avatar)
+                {
+                    continue;
+                }
+                HiderAvatars[id] = avatar;
+                MustLeaveTruck.Add(id);
+                Plugin.Log.LogInfo($"{Net.NameOf(player)} が入り直したので、鬼の画面からまた隠します");
+                RehideAt[id] = Time.time + 3f; // キャラが出そろうのを待つ
+            }
+        }
+
         /// <summary>モニターに出す行。</summary>
         internal static List<string> MonitorLines()
         {
+            // 行が折り返すと小さい文字になるので、1 行を短くする
             var lines = new List<string>
             {
-                "【隠れ鬼】",
-                $"次の鬼: <color=#FF6060>{Escape(NameOfId(NextSeekerId))}</color>",
+                $"【隠れ鬼】 次の鬼: <color=#FF6060>{Escape(NameOfId(NextSeekerId))}</color>",
             };
             if (!string.IsNullOrEmpty(LastResult))
             {
@@ -644,12 +762,23 @@ namespace HideAndSeek
             {
                 lines.Add("・逃げる人は、鬼には見えない");
             }
+            var haul = new List<string>();
             if (Plugin.ExtractionSeconds.Value > 0f)
             {
-                lines.Add($"・逃げる人は納品所に {Mathf.RoundToInt(Plugin.ExtractionSeconds.Value)} 秒いると倒れる");
+                haul.Add($"逃げる人は納品所に {Mathf.RoundToInt(Plugin.ExtractionSeconds.Value)} 秒いると倒れる");
             }
-            lines.Add("・最後の納品のあと 1 人でもトラックに戻るか、鬼を倒せば逃げる人の勝ち");
-            lines.Add("・逃げる人が全滅したら鬼の勝ち");
+            if (Plugin.HaulByPlayers.Value)
+            {
+                monitorHiders = Haul.HidersNow();
+                requestedHiders = -1;
+                haul.Add($"納品額 {Haul.Percent(monitorHiders)}%");
+            }
+            if (haul.Count > 0)
+            {
+                lines.Add("・" + string.Join("。", haul));
+            }
+            lines.Add("・逃げる人の勝ち: 最後の納品のあとトラックに戻る / 鬼を倒す");
+            lines.Add("・鬼の勝ち: 逃げる人が全滅");
             if (Plugin.EnemyMode.Value)
             {
                 lines.Add("・敵は納品所が 1 つ終わるごとに解き放たれる");

@@ -18,7 +18,7 @@ namespace HideAndSeek
     {
         public const string PluginGuid = "shunm.HideAndSeek";
         public const string PluginName = "HideAndSeek";
-        public const string PluginVersion = "0.2.2";
+        public const string PluginVersion = "0.2.3";
 
         internal static ManualLogSource Log;
 
@@ -60,7 +60,10 @@ namespace HideAndSeek
         internal static ConfigEntry<bool> GrabKills;
         internal static ConfigEntry<float> GrabTumbleSeconds;
         internal static ConfigEntry<int> MonitorTextSize;
-        internal static ConfigEntry<int> MonitorLineHeight;
+        internal static ConfigEntry<bool> HaulByPlayers;
+        internal static ConfigEntry<int> HaulBasePercent;
+        internal static ConfigEntry<int> HaulPerHiderPercent;
+        internal static ConfigEntry<int> HaulMaxPercent;
 
         private void Awake()
         {
@@ -144,8 +147,17 @@ namespace HideAndSeek
             const string monitor = "モニター";
             MonitorTextSize = Config.Bind(monitor, "文字の大きさ(%)", 70,
                 new ConfigDescription("トラックのモニターに出す文字の大きさの上限(枠に収まらなければ、自動で小さくする)", new AcceptableValueRange<int>(30, 100)));
-            MonitorLineHeight = Config.Bind(monitor, "行の高さ(%)", 85,
-                new ConfigDescription("1 行の高さ(ふつうの大きさの文字の行を 100 とする)", new AcceptableValueRange<int>(40, 150)));
+
+            const string haul = "納品額";
+            HaulByPlayers = Config.Bind(haul, "人数で調節する", true,
+                "隠れ鬼のレベルの納品額(全部の納品所の合計。各納品所はその等分)を、逃げる人の数に合わせて、ふつうの納品額の何%かにする。" +
+                "割合 = 基本 + 1 人あたり × 逃げる人の数(上限まで)。逃げる人の数は、レベルが始まったときの人数 - 1(鬼)");
+            HaulBasePercent = Config.Bind(haul, "基本(%)", 20,
+                new ConfigDescription("逃げる人の数によらない分", new AcceptableValueRange<int>(0, 300)));
+            HaulPerHiderPercent = Config.Bind(haul, "逃げる人 1 人あたり(%)", 15,
+                new ConfigDescription("逃げる人 1 人ごとに足す分(既定では 2 人 50%、4 人 80%、6 人以上 100%)", new AcceptableValueRange<int>(0, 100)));
+            HaulMaxPercent = Config.Bind(haul, "上限(%)", 100,
+                new ConfigDescription("割合の上限", new AcceptableValueRange<int>(10, 300)));
 
             try
             {
