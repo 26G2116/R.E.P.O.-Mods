@@ -18,7 +18,7 @@ namespace HideAndSeek
     {
         public const string PluginGuid = "shunm.HideAndSeek";
         public const string PluginName = "HideAndSeek";
-        public const string PluginVersion = "0.2.4";
+        public const string PluginVersion = "0.2.5";
 
         internal static ManualLogSource Log;
 
@@ -29,6 +29,9 @@ namespace HideAndSeek
         internal static ConfigEntry<bool> HideFromSeeker;
         internal static ConfigEntry<bool> Disguise;
         internal static ConfigEntry<float> CatchGrabSeconds;
+        internal static ConfigEntry<float> DisguiseSwapSeconds;
+        internal static ConfigEntry<bool> DisguiseSwapUnseen;
+        internal static ConfigEntry<float> DisguiseGroundHeight;
         internal static ConfigEntry<float> EndSeconds;
         internal static ConfigEntry<bool> CountWinAsCleared;
         internal static ConfigEntry<bool> VisitShop;
@@ -51,6 +54,14 @@ namespace HideAndSeek
         internal static ConfigEntry<float> GrenadeSeconds;
         internal static ConfigEntry<float> SeekerBatteryPerSecond;
         internal static ConfigEntry<bool> SeekerItemsToTruck;
+
+        // 鬼の罰
+        internal static ConfigEntry<bool> PunishValuables;
+        internal static ConfigEntry<bool> PunishItems;
+        internal static ConfigEntry<float> PenaltyForce;
+        internal static ConfigEntry<int> PenaltyDamage;
+        internal static ConfigEntry<float> PenaltyCooldown;
+        internal static ConfigEntry<string> PenaltyLine;
 
         // 逃げる人
         internal static ConfigEntry<bool> HiderPlayerCount;
@@ -85,6 +96,14 @@ namespace HideAndSeek
                 "鬼の画面だけで、逃げる人の足元に小さな貴重品を出してついて行かせる(ほかの人の画面からは消す)。鬼がそれをつかむと、その人は転ぶ。貴重品は壊れない");
             CatchGrabSeconds = Config.Bind(rules, "つかむ秒数", 0.3f,
                 new ConfigDescription("鬼が逃げる人の貴重品をこの秒数つかみ続けると、その人は転ぶ(「つかまれたら倒れる」が ON なら倒れる)", new AcceptableValueRange<float>(0f, 5f)));
+            DisguiseSwapSeconds = Config.Bind(rules, "見た目を変える秒数", 45f,
+                new ConfigDescription("逃げる人の貴重品の見た目を、だいたいこの秒数ごとに(0.7〜1.3 倍のばらつき)別の小サイズの貴重品に変える。0 なら変えない",
+                    new AcceptableValueRange<float>(0f, 600f)));
+            DisguiseSwapUnseen = Config.Bind(rules, "鬼から見えているときは変えない", true,
+                "鬼の近く(35m 以内)で、鬼のカメラの向きにあって、壁などにさえぎられていなければ、見えなくなるまで変えるのを待つ");
+            DisguiseGroundHeight = Config.Bind(rules, "見た目を地面に置く高さ(m)", 0.6f,
+                new ConfigDescription("逃げる人の足が地面からこの高さまでなら、貴重品の見た目を地面に置く(底をつける)。それより高く跳ぶと、足からこの高さだけ下について行く。0 なら足元の少し上(0.2.4 まで)",
+                    new AcceptableValueRange<float>(0f, 3f)));
             EndSeconds = Config.Bind(rules, "勝負がついてからトラックへ移る秒数", 5f,
                 new ConfigDescription("勝ち負けが決まって、残っている人に知らせてから、レベルを終えてトラックへ移るまでの秒数", new AcceptableValueRange<float>(2f, 60f)));
             CountWinAsCleared = Config.Bind(rules, "逃げる人の勝ちでレベルクリア", true,
@@ -129,6 +148,21 @@ namespace HideAndSeek
                 new ConfigDescription("鬼のインベントリに入っている物の電池を、1 秒ごとにこれだけ回復する。0 なら回復しない", new AcceptableValueRange<float>(0f, 20f)));
             SeekerItemsToTruck = Config.Bind(seeker, "鬼の持ち物はトラックに置く", true,
                 "鬼がインベントリに入れていた自分の持ち物を、そのレベルではインベントリに入れずトラックに置く(1〜3 番を武器のために空ける)");
+
+            const string penalty = "鬼の罰";
+            PunishValuables = Config.Bind(penalty, "本物の貴重品をつかむと吹っ飛ぶ", true,
+                "鬼が探している間に、逃げる人の見た目ではない貴重品をつかむと、アップスクリームのように吹っ飛ぶ(つかんだ物は離す)");
+            PunishItems = Config.Bind(penalty, "持ち物をつかむと吹っ飛ぶ", false,
+                "ON なら、持ち物(カート・ほかの人の持ち物・鬼の自分の持ち物など)をつかんでも吹っ飛ぶ。配った銃・フォトンブラスター・グレネードは除く。" +
+                "インベントリから手に出すのも「つかむ」なので、鬼が自分の持ち物を使うと吹っ飛ぶ");
+            PenaltyForce = Config.Bind(penalty, "吹っ飛ぶ強さ", 45f,
+                new ConfigDescription("アップスクリームは 45", new AcceptableValueRange<float>(0f, 150f)));
+            PenaltyDamage = Config.Bind(penalty, "吹っ飛んでぶつかったときのダメージ", 10,
+                new ConfigDescription("吹っ飛んでから 3 秒の間、壁などにぶつかると入るダメージ(アップスクリームは 10)。0 ならダメージなし", new AcceptableValueRange<int>(0, 100)));
+            PenaltyCooldown = Config.Bind(penalty, "罰の間隔(秒)", 2f,
+                new ConfigDescription("一度吹っ飛んでから、次に吹っ飛ぶまでの最短の秒数", new AcceptableValueRange<float>(0.5f, 30f)));
+            PenaltyLine = Config.Bind(penalty, "罰のせりふ", "ハズレ！",
+                "吹っ飛ぶときに鬼にしゃべらせる言葉(全員に見える・聞こえる。空ならしゃべらない)");
 
             const string hider = "逃げる人";
             HiderPlayerCount = Config.Bind(hider, "生存人数を見られる", true,

@@ -662,6 +662,7 @@ namespace HideAndSeek
                 Plugin.Log.LogError($"持ち物を片づけられませんでした: {e}");
             }
             Enemies.Cleanup();
+            Penalty.Reset();
             seekerTumbleSince = -1f;
             LocalHide.Clear();
             Disguise.Clear(destroyDisguises);
@@ -756,7 +757,9 @@ namespace HideAndSeek
                       (Plugin.SeekerUnseen.Value ? "。敵に見つからない" : ""));
             if (Plugin.HideFromSeeker.Value && Plugin.Disguise.Value)
             {
-                lines.Add(Plugin.GrabKills.Value ? "・逃げる人は鬼には貴重品に見える。つかまれると倒れる" : "・逃げる人は鬼には貴重品に見える。つかまれると転ぶ");
+                lines.Add(Plugin.DisguiseSwapSeconds.Value > 0f ? "・逃げる人は鬼には貴重品に見える(ときどき変わる)" : "・逃げる人は鬼には貴重品に見える");
+                string caught = Plugin.GrabKills.Value ? "逃げる人は倒れる" : "逃げる人は転ぶ";
+                lines.Add(Plugin.PunishValuables.Value ? $"・鬼がつかむと{caught}。本物の貴重品なら鬼が吹っ飛ぶ" : $"・鬼がつかむと{caught}");
             }
             else if (Plugin.HideFromSeeker.Value)
             {

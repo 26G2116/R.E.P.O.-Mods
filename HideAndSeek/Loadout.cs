@@ -55,6 +55,9 @@ namespace HideAndSeek
 
         internal static bool IsOurItem(string instanceName) => instanceName != null && AddedNames.Contains(instanceName);
 
+        /// <summary>鬼に配った物(銃・フォトンブラスター・グレネード)か。鬼がつかんでも罰にしない。</summary>
+        internal static bool IsSeekerItem(PhysGrabObject obj) => obj && Items.Any(t => t.Kind != Kind.Tranq && t.Go == obj.gameObject);
+
         /// <summary>レベルの始まり(ホスト)。</summary>
         internal static void Start(PlayerAvatar seeker, List<PlayerAvatar> hiders)
         {

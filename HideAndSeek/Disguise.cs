@@ -12,6 +12,8 @@ namespace HideAndSeek
     /// - 貴重品の動きはホストが決めるので、ホストが毎フレーム逃げる人の足元へ動かすと、鬼の画面でもついて行く
     /// - 鬼がつかむ(つかんでいる人の一覧はホストにも届く)と、その逃げる人は転ぶ(設定で、倒れる)
     /// - 壊れない: 壊れない設定(OverrideIndestructible)と、爆発などの「物を消す」当たり方でも消えない設定(destroyDisable)にする
+    /// - 地面に置く: 足元の地面に、貴重品の底をつける。大きく跳んだときだけ、足からついて行く
+    /// - ときどき別の貴重品に変える(覚えられないように)。鬼から見えているときは変えない
     /// </summary>
     internal static class Disguise
     {
@@ -23,7 +25,15 @@ namespace HideAndSeek
             public float GrabbedSince = -1f;
             public bool GrabTriggered;    // このつかみで、もう転ばせた
             public float RespawnAt = -1f; // ゲームに消された(納品所で納品されたなど)。この時刻に出し直す
+            public float NextSwapAt = -1f; // この時刻に別の貴重品に変える(-1 = 変えない)
+            public float Bottom = 0.25f;  // 中心から底までの高さ
         }
+
+        /// <summary>地面を探す当たり判定(床・物・カート・ドアなど。プレイヤーは除く)。</summary>
+        private static int groundMask;
+
+        /// <summary>鬼の視線をさえぎる物(床・壁・ドアなど。小さな物とプレイヤーは除く)。</summary>
+        private static int sightMask;
 
         private static readonly Dictionary<string, Entry> Entries = new Dictionary<string, Entry>();
 
@@ -50,15 +60,15 @@ namespace HideAndSeek
             return false;
         }
 
-        /// <summary>逃げる人の足元に、鬼にだけ見える貴重品を出す(ホスト)。</summary>
-        internal static void Spawn(PlayerAvatar hider, PlayerAvatar seeker)
+        /// <summary>逃げる人の足元に、鬼にだけ見える貴重品を出す(ホスト)。avoid は、できれば使わない貴重品(変えるときの前の見た目)。</summary>
+        internal static void Spawn(PlayerAvatar hider, PlayerAvatar seeker, PrefabRef chosen = null)
         {
             string id = Net.IdOf(hider);
             if (id == null || !seeker || Has(id))
             {
                 return;
             }
-            PrefabRef prefab = PickPrefab(id);
+            PrefabRef prefab = chosen ?? PickPrefab(id, null);
             if (prefab == null)
             {
                 Plugin.Log.LogWarning("見た目に使う貴重品が見つからないので、貴重品の見た目は出しません");
@@ -66,10 +76,11 @@ namespace HideAndSeek
             }
             try
             {
-                Vector3 pos = FootOf(hider);
+                Vector3 pos = hider.transform.position + Vector3.up * 0.25f;
+                Quaternion rot = Quaternion.Euler(0f, hider.transform.eulerAngles.y, 0f);
                 GameObject go = SemiFunc.IsMultiplayer()
-                    ? PhotonNetwork.InstantiateRoomObject(prefab.ResourcePath, pos, hider.transform.rotation, 0, null)
-                    : UnityEngine.Object.Instantiate(prefab.Prefab, pos, hider.transform.rotation);
+                    ? PhotonNetwork.InstantiateRoomObject(prefab.ResourcePath, pos, rot, 0, null)
+                    : UnityEngine.Object.Instantiate(prefab.Prefab, pos, rot);
                 if (!go)
                 {
                     return;
@@ -101,7 +112,14 @@ namespace HideAndSeek
                     // 爆発などの「物を消す」当たり方でも消えないようにする
                     obj.impactDetector.destroyDisable = true;
                 }
-                Entries[id] = new Entry { HiderId = id, Prefab = prefab.ResourcePath, Obj = obj };
+                Entries[id] = new Entry
+                {
+                    HiderId = id,
+                    Prefab = prefab.ResourcePath,
+                    Obj = obj,
+                    Bottom = BottomOf(go),
+                    NextSwapAt = NextSwap(),
+                };
                 Plugin.Log.LogInfo($"{Net.NameOf(hider)} の見た目: {go.name.Replace("(Clone)", "").Trim()}");
             }
             catch (Exception e)
@@ -142,6 +160,7 @@ namespace HideAndSeek
             PlayerAvatar caught = null;
             List<string> gone = null;
             List<PlayerAvatar> respawn = null;
+            List<Entry> swap = null;
             foreach (Entry entry in Entries.Values)
             {
                 PlayerAvatar hider = Net.Find(entry.HiderId);
@@ -165,7 +184,7 @@ namespace HideAndSeek
                 }
                 try
                 {
-                    Follow(entry.Obj, hider);
+                    Follow(entry, hider);
                     if (canCatch && seeker && GrabbedBy(entry.Obj, seeker))
                     {
                         if (entry.GrabbedSince < 0f)
@@ -183,6 +202,18 @@ namespace HideAndSeek
                     {
                         entry.GrabbedSince = -1f;
                         entry.GrabTriggered = false;
+                    }
+                    // ときどき別の貴重品に変える(だれかがつかんでいる間と、鬼から見えている間は待つ)
+                    if (entry.NextSwapAt > 0f && Time.time >= entry.NextSwapAt && seeker && entry.Obj.playerGrabbing.Count == 0)
+                    {
+                        if (Plugin.DisguiseSwapUnseen.Value && SeekerSees(entry.Obj, seeker))
+                        {
+                            entry.NextSwapAt = Time.time + 2f;
+                        }
+                        else
+                        {
+                            (swap ??= new List<Entry>()).Add(entry);
+                        }
                     }
                 }
                 catch (Exception e)
@@ -205,11 +236,34 @@ namespace HideAndSeek
                     Spawn(hider, seeker);
                 }
             }
+            if (swap != null)
+            {
+                foreach (Entry entry in swap)
+                {
+                    PlayerAvatar hider = Net.Find(entry.HiderId);
+                    if (caught == hider || !Entries.TryGetValue(entry.HiderId, out Entry current) || current != entry)
+                    {
+                        continue;
+                    }
+                    // 消す前に次の見た目を決める。ほかに選べるものがない(このレベルの小サイズが 1 種類)なら、そのままにする
+                    PrefabRef next = PickPrefab(entry.HiderId, entry.Prefab);
+                    if (next == null || next.ResourcePath == entry.Prefab)
+                    {
+                        entry.NextSwapAt = NextSwap();
+                        continue;
+                    }
+                    Plugin.Log.LogInfo($"{Net.NameOf(hider)} の見た目を変えます");
+                    Entries.Remove(entry.HiderId);
+                    DestroyObject(entry.Obj);
+                    Spawn(hider, seeker, next);
+                }
+            }
             return caught;
         }
 
-        private static void Follow(PhysGrabObject obj, PlayerAvatar hider)
+        private static void Follow(Entry entry, PlayerAvatar hider)
         {
+            PhysGrabObject obj = entry.Obj;
             obj.OverrideKinematic(0.25f);
             obj.OverrideIndestructible(0.25f);
             obj.OverrideZeroGravity(0.25f);
@@ -218,7 +272,7 @@ namespace HideAndSeek
             {
                 return;
             }
-            Vector3 target = FootOf(hider);
+            Vector3 target = RestPosition(entry, hider);
             Quaternion rot = Quaternion.Euler(0f, hider.transform.eulerAngles.y, 0f);
             if ((rb.position - target).sqrMagnitude > 25f)
             {
@@ -241,8 +295,130 @@ namespace HideAndSeek
             return false;
         }
 
-        /// <summary>足元の少し上(床に置いた貴重品くらいの高さ)。</summary>
-        private static Vector3 FootOf(PlayerAvatar hider) => hider.transform.position + Vector3.up * 0.25f;
+        /// <summary>
+        /// 見た目を置く位置: 足の真下の地面に、貴重品の底をつける。
+        /// 足が地面から「地面に置く高さ」より上(大きく跳んだ・落ちている)なら、足からその高さだけ下について行く(切り替わりで飛ばない)。
+        /// </summary>
+        private static Vector3 RestPosition(Entry entry, PlayerAvatar hider)
+        {
+            Vector3 feet = hider.transform.position;
+            float lift = Plugin.DisguiseGroundHeight.Value;
+            if (lift <= 0f)
+            {
+                return feet + Vector3.up * 0.25f; // 0.2.4 までと同じ(足元の少し上)
+            }
+            if (groundMask == 0)
+            {
+                groundMask = LayerMask.GetMask("Default", "PhysGrabObject", "PhysGrabObjectCart", "PhysGrabObjectHinge", "StaticGrabObject");
+            }
+            float floor = float.NegativeInfinity;
+            foreach (RaycastHit hit in Physics.RaycastAll(feet + Vector3.up * 0.4f, Vector3.down, 3.4f, groundMask, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.point.y > floor && !IsPartOf(hit.collider, entry.Obj, hider))
+                {
+                    floor = hit.point.y; // いちばん上の面(足に近い面)
+                }
+            }
+            float bottom = float.IsNegativeInfinity(floor) ? feet.y - lift : Mathf.Max(floor, feet.y - lift);
+            return new Vector3(feet.x, bottom + entry.Bottom + 0.01f, feet.z);
+        }
+
+        /// <summary>当たった物が、見た目(だれのものでも)か、逃げる人の転倒用の体か(床として扱わない)。</summary>
+        private static bool IsPartOf(Collider collider, PhysGrabObject obj, PlayerAvatar hider)
+        {
+            var owner = collider ? collider.GetComponentInParent<PhysGrabObject>() : null;
+            if (!owner)
+            {
+                return false;
+            }
+            if (owner == obj || (hider.tumble && owner == hider.tumble.physGrabObject))
+            {
+                return true;
+            }
+            foreach (Entry entry in Entries.Values)
+            {
+                if (entry.Obj == owner)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>貴重品の中心(出した位置)から、当たり判定の底までの高さ。向きは水平に回すだけなので、出したときに 1 回測ればよい。</summary>
+        private static float BottomOf(GameObject go)
+        {
+            float min = float.PositiveInfinity;
+            foreach (Collider collider in go.GetComponentsInChildren<Collider>())
+            {
+                if (collider && collider.enabled)
+                {
+                    min = Mathf.Min(min, collider.bounds.min.y);
+                }
+            }
+            if (float.IsPositiveInfinity(min))
+            {
+                return 0.25f;
+            }
+            return Mathf.Clamp(go.transform.position.y - min, 0f, 1.5f);
+        }
+
+        /// <summary>次に見た目を変える時刻(決めた秒数の 0.7〜1.3 倍。みんな同時に変わらないように)。</summary>
+        private static float NextSwap()
+        {
+            float seconds = Plugin.DisguiseSwapSeconds.Value;
+            return seconds > 0f ? Time.time + seconds * UnityEngine.Random.Range(0.7f, 1.3f) : -1f;
+        }
+
+        /// <summary>
+        /// 鬼から見えていそうか(ホストで計算する。鬼のカメラの位置と向きは通信で届く)。
+        /// 近くて、画面の中の向きにあって、床・壁・ドアにさえぎられていなければ「見えている」。
+        /// </summary>
+        private static bool SeekerSees(PhysGrabObject obj, PlayerAvatar seeker)
+        {
+            if (!obj.rb)
+            {
+                return false;
+            }
+            Vector3 origin;
+            Vector3 forward;
+            if (seeker.isLocal && CameraAim.Instance)
+            {
+                origin = CameraAim.Instance.transform.position;
+                forward = CameraAim.Instance.transform.forward;
+            }
+            else
+            {
+                origin = seeker.clientCameraPosition != Vector3.zero ? seeker.clientCameraPosition : seeker.transform.position + Vector3.up * 1.5f;
+                forward = seeker.clientCameraRotation * Vector3.forward;
+            }
+            Vector3 to = obj.rb.worldCenterOfMass - origin;
+            float distance = to.magnitude;
+            if (distance > 35f)
+            {
+                return false;
+            }
+            if (distance < 1f)
+            {
+                return true;
+            }
+            if (forward.sqrMagnitude > 0.01f && Vector3.Angle(forward, to) > 65f)
+            {
+                return false;
+            }
+            if (sightMask == 0)
+            {
+                sightMask = LayerMask.GetMask("Default", "PhysGrabObjectHinge", "StaticGrabObject");
+            }
+            foreach (RaycastHit hit in Physics.RaycastAll(origin, to / distance, distance - 0.3f, sightMask, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.collider && hit.collider.GetComponentInParent<PhysGrabObject>() != obj)
+                {
+                    return false; // さえぎられている
+                }
+            }
+            return true;
+        }
 
         /// <summary>ホストが逃げる人のとき: ホストの画面に見せず、ホストの体や持っている物にぶつからないようにする。</summary>
         private static void HideOnHost(GameObject go)
@@ -322,7 +498,7 @@ namespace HideAndSeek
         /// ほかの逃げる人が今使っていない貴重品を選ぶ。種類が人数より少なければ、使っている人が少ないものから選ぶ。
         /// 小サイズがなければ、極小・中サイズから。
         /// </summary>
-        private static PrefabRef PickPrefab(string hiderId)
+        private static PrefabRef PickPrefab(string hiderId, string avoid)
         {
             var vd = ValuableDirector.instance;
             if (!vd)
@@ -350,7 +526,8 @@ namespace HideAndSeek
                     used[entry.Prefab] = (used.TryGetValue(entry.Prefab, out int n) ? n : 0) + 1;
                 }
             }
-            int Uses(PrefabRef p) => used.TryGetValue(p.ResourcePath, out int n) ? n : 0;
+            // 変えるときは、ほかの人とかぶっても、今の見た目と違うものを選ぶ(覚えられないように)
+            int Uses(PrefabRef p) => (used.TryGetValue(p.ResourcePath, out int n) ? n : 0) + (p.ResourcePath == avoid ? 1000 : 0);
             int fewest = pool.Min(Uses);
             var candidates = pool.Where(p => Uses(p) == fewest).ToList();
             return candidates[UnityEngine.Random.Range(0, candidates.Count)];
