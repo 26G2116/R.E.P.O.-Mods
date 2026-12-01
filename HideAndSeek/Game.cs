@@ -51,6 +51,9 @@ namespace HideAndSeek
         private static readonly Dictionary<string, float> NextLockTeleport = new Dictionary<string, float>();
         private static readonly Dictionary<string, float> NextLockSpeech = new Dictionary<string, float>();
         private static readonly Dictionary<string, float> SeekerTumbleSince = new Dictionary<string, float>();
+        /// <summary>鬼ごとの: 次にランダムな場所へ飛ばす時刻と、知らせたか。</summary>
+        private static readonly Dictionary<string, float> NextRandomTeleport = new Dictionary<string, float>();
+        private static readonly HashSet<string> RandomTeleportWarned = new HashSet<string>();
         private static float truckSince;
         private static float nextSeekerMissingSince = -1f;
         private static int monitorHiders = -1;   // モニターの納品額の割合を計算したときの逃げる人の数
@@ -346,6 +349,10 @@ namespace HideAndSeek
             foreach (PlayerAvatar seeker in seekers)
             {
                 ShortenSeekerTumble(seeker);
+                if (Phase == Phase.Seeking)
+                {
+                    RandomTeleport(seeker);
+                }
             }
             CheckWin();
         }
@@ -550,6 +557,54 @@ namespace HideAndSeek
             {
                 Release(seekers);
             }
+        }
+
+        /// <summary>
+        /// 鬼を、決めた間隔(0.8〜1.2 倍のばらつき)でマップのランダムな場所へ飛ばす(奈落ではない道しるべの上)。決めた秒数前に、鬼にしゃべらせて知らせる。
+        /// 間隔は鬼がトラックから出られるようになってから数える。
+        /// </summary>
+        private static void RandomTeleport(PlayerAvatar seeker)
+        {
+            float interval = Plugin.SeekerTeleportSeconds.Value;
+            if (interval <= 0f)
+            {
+                return;
+            }
+            string id = Net.IdOf(seeker);
+            if (!NextRandomTeleport.TryGetValue(id, out float at))
+            {
+                NextRandomTeleport[id] = Time.time + interval * UnityEngine.Random.Range(0.8f, 1.2f);
+                return;
+            }
+            float warn = Plugin.SeekerTeleportWarning.Value;
+            if (warn > 0f && !RandomTeleportWarned.Contains(id) && Time.time >= at - warn)
+            {
+                RandomTeleportWarned.Add(id);
+                if (Net.Alive(seeker))
+                {
+                    string line = Plugin.SeekerTeleportLine.Value ?? "";
+                    Net.Speak(seeker, line.Replace("{0}", Mathf.CeilToInt(at - Time.time).ToString()));
+                }
+            }
+            if (Time.time < at)
+            {
+                return;
+            }
+            NextRandomTeleport[id] = Time.time + interval * UnityEngine.Random.Range(0.8f, 1.2f);
+            RandomTeleportWarned.Remove(id);
+            if (!Net.Alive(seeker))
+            {
+                return;
+            }
+            var hiders = Hiders.Select(Net.Find).Where(Net.Alive).Select(p => p.transform.position);
+            Vector3? spot = Spots.PickRandom(seeker.transform.position, hiders);
+            if (spot == null)
+            {
+                Plugin.Log.LogWarning("鬼を飛ばす場所が見つかりませんでした");
+                return;
+            }
+            Plugin.Log.LogInfo($"鬼 {Net.NameOf(seeker)} をランダムな場所へ飛ばします");
+            Net.Teleport(seeker, spot.Value, Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f));
         }
 
         private static void runnerFill(PlayerAvatar player)
@@ -898,6 +953,8 @@ namespace HideAndSeek
             Enemies.Cleanup();
             Penalty.Reset();
             SeekerTumbleSince.Clear();
+            NextRandomTeleport.Clear();
+            RandomTeleportWarned.Clear();
             NextLockTeleport.Clear();
             NextLockSpeech.Clear();
             LocalHide.Clear();
@@ -1048,6 +1105,10 @@ namespace HideAndSeek
             }
             lines.Add($"・鬼は最初の {Mathf.RoundToInt(Plugin.SeekerLockSeconds.Value)} 秒トラックから出られない" +
                       (Plugin.SeekerUnseen.Value ? "。敵に見つからない" : ""));
+            if (Plugin.SeekerTeleportSeconds.Value > 0f)
+            {
+                lines.Add($"・鬼は約 {Mathf.RoundToInt(Plugin.SeekerTeleportSeconds.Value)} 秒ごとにどこかへ飛ばされる");
+            }
             string health = Plugin.HiderMaxHealth.Value > 0 ? $"逃げる人は体力 {Plugin.HiderMaxHealth.Value}。" : "";
             if (Plugin.HideFromSeeker.Value && Plugin.Disguise.Value)
             {
@@ -1066,13 +1127,17 @@ namespace HideAndSeek
             var haul = new List<string>();
             if (Plugin.ExtractionSeconds.Value > 0f)
             {
-                haul.Add($"逃げる人は納品所に {Mathf.RoundToInt(Plugin.ExtractionSeconds.Value)} 秒いると倒れる");
+                haul.Add($"納品所に {Mathf.RoundToInt(Plugin.ExtractionSeconds.Value)} 秒いると倒れる");
+            }
+            if (!Plugin.HaulByPlayers.Value && Plugin.HaulRamp.Value)
+            {
+                haul.Add("納品額は後ほど多い");
             }
             if (Plugin.HaulByPlayers.Value)
             {
                 monitorHiders = Haul.HidersNow();
                 requestedHiders = -1;
-                haul.Add($"納品額 {Haul.Percent(monitorHiders)}%");
+                haul.Add($"納品額 {Haul.Percent(monitorHiders)}%" + (Plugin.HaulRamp.Value ? "・後ほど多い" : ""));
             }
             if (haul.Count > 0)
             {

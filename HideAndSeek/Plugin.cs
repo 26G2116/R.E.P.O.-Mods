@@ -26,7 +26,7 @@ namespace HideAndSeek
     {
         public const string PluginGuid = "shunm.HideAndSeek";
         public const string PluginName = "HideAndSeek";
-        public const string PluginVersion = "0.2.7";
+        public const string PluginVersion = "0.2.8";
 
         internal static ManualLogSource Log;
 
@@ -89,6 +89,12 @@ namespace HideAndSeek
         internal static ConfigEntry<int> HaulBasePercent;
         internal static ConfigEntry<int> HaulPerHiderPercent;
         internal static ConfigEntry<int> HaulMaxPercent;
+        internal static ConfigEntry<bool> HaulRamp;
+        internal static ConfigEntry<string> HaulRampList;
+        internal static ConfigEntry<float> HaulRampFactor;
+        internal static ConfigEntry<float> SeekerTeleportSeconds;
+        internal static ConfigEntry<float> SeekerTeleportWarning;
+        internal static ConfigEntry<string> SeekerTeleportLine;
 
         private void Awake()
         {
@@ -166,6 +172,13 @@ namespace HideAndSeek
                 new ConfigDescription("鬼のインベントリの 3 番が空いていたら、この秒数ごとにグレネードを入れる。0 なら入れない", new AcceptableValueRange<float>(0f, 120f)));
             SeekerBatteryPerSecond = Config.Bind(seeker, "鬼の持ち物の電池の回復(%/秒)", 1f,
                 new ConfigDescription("鬼のインベントリに入っている物の電池を、1 秒ごとにこれだけ回復する。0 なら回復しない", new AcceptableValueRange<float>(0f, 20f)));
+            SeekerTeleportSeconds = Config.Bind(seeker, "ランダムな場所へ飛ばす間隔(秒)", 90f,
+                new ConfigDescription("鬼を、だいたいこの秒数ごと(0.8〜1.2 倍のばらつき)にマップのランダムな場所(奈落ではない、トラック・納品所の外)へ飛ばす。" +
+                    "鬼がトラックから出られるようになってから数える。生きている逃げる人の真上には飛ばさない。0 なら飛ばさない", new AcceptableValueRange<float>(0f, 900f)));
+            SeekerTeleportWarning = Config.Bind(seeker, "飛ばす前に知らせる秒数", 5f,
+                new ConfigDescription("飛ばすこの秒数前に、鬼にしゃべらせて知らせる。0 なら知らせない", new AcceptableValueRange<float>(0f, 60f)));
+            SeekerTeleportLine = Config.Bind(seeker, "飛ばす前のせりふ", "{0} 秒後にどこかへ飛ばされる！",
+                "飛ばす前に鬼がしゃべる言葉({0} は残りの秒数)。鬼の吹き出しなので、近くの人にも見える・聞こえる");
             SeekerItemsToTruck = Config.Bind(seeker, "鬼の持ち物はトラックに置く", true,
                 "鬼がインベントリに入れていた自分の持ち物を、そのレベルではインベントリに入れずトラックに置く(1〜3 番を武器のために空ける)");
 
@@ -223,6 +236,12 @@ namespace HideAndSeek
                 new ConfigDescription("逃げる人 1 人ごとに足す分(既定では 2 人 50%、4 人 80%、6 人以上 100%)", new AcceptableValueRange<int>(0, 100)));
             HaulMaxPercent = Config.Bind(haul, "上限(%)", 100,
                 new ConfigDescription("割合の上限", new AcceptableValueRange<int>(10, 300)));
+            HaulRamp = Config.Bind(haul, "後の納品所ほど多くする", true,
+                "納品所が 2 か所以上のとき、全部の納品所の合計は変えずに、何か所目かで目標を変える(後ほど多い)。OFF なら、ゲームと同じく等分");
+            HaulRampList = Config.Bind(haul, "納品所ごとの割合", "2=40,60; 3=25,35,40; 4=18,22,28,32; 5=14,17,20,23,26",
+                "「納品所の数=1 か所目,2 か所目,…」を「;」で区切って並べる(合計が 100 でなくてもよい。割合に直す)。ここにない数のときは「最後の倍率」で決める");
+            HaulRampFactor = Config.Bind(haul, "最後の倍率", 1.6f,
+                new ConfigDescription("「納品所ごとの割合」にない数のとき: 最後の納品所の目標を、最初の何倍にするか(あいだは同じ割合で増やす)", new AcceptableValueRange<float>(0.5f, 5f)));
 
             try
             {

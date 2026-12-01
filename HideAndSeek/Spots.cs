@@ -24,6 +24,38 @@ namespace HideAndSeek
             return null;
         }
 
+        /// <summary>
+        /// 鬼を飛ばす場所を 1 つ(トラック・納品所の部屋の外の道しるべ)。今いる場所から離れていて、生きている逃げる人の真上ではない場所。
+        /// 見つからなければ条件をゆるめる。
+        /// </summary>
+        internal static Vector3? PickRandom(Vector3 from, IEnumerable<Vector3> avoid)
+        {
+            var lg = LevelGenerator.Instance;
+            if (!lg || lg.LevelPathPoints == null)
+            {
+                return null;
+            }
+            var points = lg.LevelPathPoints
+                .Where(p => p && (!p.Room || (!p.Room.Truck && !p.Room.Extraction)) && !p.Truck)
+                .Select(p => p.transform.position)
+                .ToList();
+            if (points.Count == 0)
+            {
+                return null;
+            }
+            var others = avoid?.ToList() ?? new List<Vector3>();
+            // 逃げる人からは少なくとも 2m 離す(見つからなければ、今回は飛ばさない)
+            foreach (var (self, near) in new[] { (20f, 8f), (10f, 4f), (0f, 3f), (0f, 2f) })
+            {
+                var pool = points.Where(p => Vector3.Distance(p, from) >= self && others.All(o => Vector3.Distance(p, o) >= near)).ToList();
+                if (pool.Count > 0)
+                {
+                    return pool[Random.Range(0, pool.Count)] + Vector3.up * 0.2f;
+                }
+            }
+            return null;
+        }
+
         internal static List<Vector3> Pick(int count)
         {
             var result = new List<Vector3>();

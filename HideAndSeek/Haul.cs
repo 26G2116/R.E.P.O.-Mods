@@ -35,6 +35,87 @@ namespace HideAndSeek
             return Mathf.Max(0, players - Game.ExpectedSeekers(players));
         }
 
+        // ---------------------------------------------------------------- 納品所ごとの目標
+
+        /// <summary>このレベルで、納品所ごとに決めた目標(合計を変えないように、最後の納品所は残りにする)。</summary>
+        private static readonly System.Collections.Generic.Dictionary<int, int> Assigned = new System.Collections.Generic.Dictionary<int, int>();
+        private static LevelGenerator assignedFor;
+
+        /// <summary>納品所 count か所のときの、i か所目(0 から)の割合(合計 1)。</summary>
+        internal static float Share(int index, int count)
+        {
+            if (count <= 1)
+            {
+                return 1f;
+            }
+            float[] weights = Weights(count);
+            float sum = weights.Sum();
+            return sum > 0f ? weights[Mathf.Clamp(index, 0, count - 1)] / sum : 1f / count;
+        }
+
+        /// <summary>設定の並び(「3=25,35,40」など)。その数の並びがなければ、最初から最後まで同じ割合で増やす(最後は最初の「倍率」倍)。</summary>
+        private static float[] Weights(int count)
+        {
+            foreach (string part in (Plugin.HaulRampList.Value ?? "").Split(';', '；'))
+            {
+                string[] kv = part.Split('=');
+                if (kv.Length != 2 || !int.TryParse(kv[0].Trim(), out int n) || n != count)
+                {
+                    continue;
+                }
+                var values = kv[1].Split(',', '、').Select(v => float.TryParse(v.Trim(), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out float f) ? f : -1f).ToArray();
+                if (values.Length == count && values.All(v => v > 0f))
+                {
+                    return values;
+                }
+            }
+            float last = Mathf.Max(0.1f, Plugin.HaulRampFactor.Value);
+            return Enumerable.Range(0, count).Select(i => 1f + (last - 1f) * i / (count - 1)).ToArray();
+        }
+
+        /// <summary>
+        /// 納品所を動かしたとき(ホスト): ゲームは「全体 ÷ 納品所の数」を目標にして全員に送る。何か所目かで割合を変える。
+        /// 最後の納品所は「全体 − それまでの目標の合計」にして、合計を変えない。
+        /// </summary>
+        [HarmonyPatch(typeof(ExtractionPoint), "HaulGoalSet")]
+        private static class HaulGoalSetPatch
+        {
+            private static void Prefix(ExtractionPoint __instance, ref int value)
+            {
+                try
+                {
+                    var rd = RoundDirector.instance;
+                    if (!Plugin.HaulRamp.Value || !Game.Enabled || !SemiFunc.IsMasterClientOrSingleplayer() || !SemiFunc.RunIsLevel() ||
+                        !rd || __instance.isShop || rd.extractionPoints <= 1 || rd.haulGoal <= 0)
+                    {
+                        return;
+                    }
+                    if (assignedFor != LevelGenerator.Instance)
+                    {
+                        assignedFor = LevelGenerator.Instance;
+                        Assigned.Clear();
+                    }
+                    int key = __instance.GetInstanceID();
+                    int count = rd.extractionPoints;
+                    int index = Mathf.Clamp(Assigned.ContainsKey(key) ? Assigned.Keys.ToList().IndexOf(key) : Assigned.Count, 0, count - 1);
+                    int before = Assigned.Where(kv => kv.Key != key).Sum(kv => kv.Value);
+                    int goal = index >= count - 1
+                        ? rd.haulGoal - before
+                        : Mathf.RoundToInt(rd.haulGoal * Share(index, count));
+                    // 残りの納品所に 1 ずつは残す(合計を変えないため)
+                    goal = Mathf.Max(1, index >= count - 1 ? goal : Mathf.Min(goal, rd.haulGoal - before - (count - 1 - index)));
+                    Assigned[key] = goal;
+                    Plugin.Log.LogInfo($"納品所 {index + 1}/{count}: 目標 {value} → {goal}(合計 {rd.haulGoal} の {goal * 100f / rd.haulGoal:0}%)");
+                    value = goal;
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogWarning($"納品所の目標を変えられませんでした: {e.Message}");
+                }
+            }
+        }
+
         [HarmonyPatch(typeof(RoundDirector), "StartRoundLogic")]
         private static class StartRoundPatch
         {
