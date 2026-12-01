@@ -15,6 +15,20 @@ namespace HideAndSeek
         private static bool goingToTruck;
         private static bool countAsCleared;
 
+        /// <summary>この結果(true = 逃げる人の勝ち、false = 鬼の勝ち、null = 引き分け・中止)で、次のレベルを進めるか。</summary>
+        internal static bool Advances(bool? hidersWin)
+        {
+            switch (Plugin.Progress.Value)
+            {
+                case LevelProgress.毎回:
+                    return true;
+                case LevelProgress.逃げる人の勝ち:
+                    return hidersWin == true;
+                default:
+                    return false;
+            }
+        }
+
         /// <summary>勝ち負けが決まった回を終える(ホスト)。</summary>
         internal static void EndRound(bool hidersWin)
         {
@@ -23,7 +37,7 @@ namespace HideAndSeek
             {
                 return;
             }
-            bool cleared = hidersWin && Plugin.CountWinAsCleared.Value;
+            bool cleared = Advances(hidersWin ? true : Game.RoundHidersWon);
             if (hidersWin && Plugin.VisitShop.Value)
             {
                 // ふつうどおりショップへ(クリアに数えないなら、レベルを進めずにショップへ)
@@ -115,7 +129,8 @@ namespace HideAndSeek
                 // ゲームがレベルを終わらせた(全員トラックに戻った・全滅した)。鬼の勝ちが決まっていたら、クリアに数えない。
                 // 逃げる人の勝ちが決まったあと(知らせてトラックへ移るのを待つ間)に全滅しても、勝ちは勝ちとして扱う
                 bool decidedWin = Game.Phase == Phase.Over && Game.RoundHidersWon == true;
-                bool countable = Plugin.CountWinAsCleared.Value && (decidedWin || (completed && !failed && Game.RoundHidersWon != false));
+                bool countable = Plugin.Progress.Value == LevelProgress.毎回 ||
+                                 (Plugin.Progress.Value == LevelProgress.逃げる人の勝ち && (decidedWin || (completed && !failed && Game.RoundHidersWon != false)));
                 if (decidedWin)
                 {
                     failed = false;
@@ -175,6 +190,47 @@ namespace HideAndSeek
             Plugin.Log.LogInfo("トラックへ移ります");
         }
 
+        /// <summary>
+        /// 逃げる人のつかむ線(PhysGrabBeam)を鬼の画面に出さない。
+        /// 線は本人が全員に「出す」と送る(ホストは止められない)が、「消す」合図(PhysGrabBeamDeactivateRPC)はホストからも受け付けられるので、
+        /// 出たらすぐ鬼の PC にだけ送る。鬼の画面では逃げる人がトラックの中で倒れたままなので、線がトラックから物まで伸びて見えていた。
+        /// 鬼がホストのときは、ホストの PC で線とつかんだ点の見た目だけ消す(ホストはつかむ力を計算しているので、状態は変えない)。
+        /// </summary>
+        [HarmonyPatch(typeof(PhysGrabber), "PhysGrabBeamActivateRPC")]
+        private static class BeamPatch
+        {
+            private static void Postfix(PhysGrabber __instance)
+            {
+                try
+                {
+                    if (!SemiFunc.IsMultiplayer() || !SemiFunc.IsMasterClient() || !__instance || !__instance.photonView ||
+                        !Game.HiddenFromSeekers(__instance.playerAvatar))
+                    {
+                        return;
+                    }
+                    foreach (PlayerAvatar seeker in Game.Seekers)
+                    {
+                        if (!seeker)
+                        {
+                            continue;
+                        }
+                        if (seeker.isLocal)
+                        {
+                            LocalHide.SetGrabVisuals(__instance.playerAvatar, false);
+                        }
+                        else if (seeker.photonView && seeker.photonView.Owner != null)
+                        {
+                            __instance.photonView.RPC("PhysGrabBeamDeactivateRPC", seeker.photonView.Owner);
+                        }
+                    }
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogDebug($"つかむ線を鬼の画面から消せませんでした: {e.Message}");
+                }
+            }
+        }
+
         /// <summary>この復活は、鬼の PC に送らなかった(鬼の画面では倒れたまま = 見えないまま)。</summary>
         private static readonly System.Collections.Generic.HashSet<PlayerAvatar> RevivedWithoutSeekers = new System.Collections.Generic.HashSet<PlayerAvatar>();
 
@@ -192,7 +248,7 @@ namespace HideAndSeek
                 try
                 {
                     if (!SemiFunc.IsMultiplayer() || !SemiFunc.IsMasterClient() || !__instance || !__instance.photonView ||
-                        !Game.HideReviveFromSeekers(__instance))
+                        !Game.HiddenFromSeekers(__instance))
                     {
                         return true;
                     }

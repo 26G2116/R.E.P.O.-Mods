@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using HarmonyLib;
 using UnityEngine;
 
@@ -115,6 +116,12 @@ namespace HideAndSeek
                 else if (lower == "stop")
                 {
                     Game.Stop(__instance);
+                }
+                else if (lower.StartsWith("lv") || lower.StartsWith("level") || lower.StartsWith("レベル"))
+                {
+                    // コマンドの言葉だけを取り除き、残りはそのまま渡す(「-3」や打ち間違いは SetLevel が断る)
+                    string keyword = lower.StartsWith("level") ? "level" : lower.StartsWith("lv") ? "lv" : "レベル";
+                    Game.SetLevel(__instance, rest.Substring(keyword.Length));
                 }
                 else if (lower.StartsWith("oni ") || lower.StartsWith("鬼 ") || lower.StartsWith("鬼　"))
                 {

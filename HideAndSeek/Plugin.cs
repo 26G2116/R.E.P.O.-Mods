@@ -7,6 +7,14 @@ using UnityEngine;
 
 namespace HideAndSeek
 {
+    /// <summary>勝負のあと、次のレベルを進めるか。</summary>
+    internal enum LevelProgress
+    {
+        毎回,
+        逃げる人の勝ち,
+        進めない,
+    }
+
     /// <summary>
     /// 隠れ鬼。レベルごとに 1 人が鬼になり、ほかの人(逃げる人)を探して捕まえる。
     /// - 逃げる人は、鬼の画面では見えない(鬼の PC にだけ「倒れた」という合図を送る)。代わりに足元に貴重品が見え、それをつかむと捕まえる
@@ -18,7 +26,7 @@ namespace HideAndSeek
     {
         public const string PluginGuid = "shunm.HideAndSeek";
         public const string PluginName = "HideAndSeek";
-        public const string PluginVersion = "0.2.6";
+        public const string PluginVersion = "0.2.7";
 
         internal static ManualLogSource Log;
 
@@ -34,7 +42,9 @@ namespace HideAndSeek
         internal static ConfigEntry<bool> DisguiseSwapUnseen;
         internal static ConfigEntry<float> DisguiseGroundHeight;
         internal static ConfigEntry<float> EndSeconds;
-        internal static ConfigEntry<bool> CountWinAsCleared;
+        internal static ConfigEntry<LevelProgress> Progress;
+        internal static ConfigEntry<bool> FullHealOnStart;
+        internal static ConfigEntry<int> MonitorLineSpacing;
         internal static ConfigEntry<bool> VisitShop;
         internal static ConfigEntry<bool> NoGameOver;
         internal static ConfigEntry<float> RefillFactor;
@@ -87,7 +97,7 @@ namespace HideAndSeek
             const string rules = "隠れ鬼";
             Command = Config.Bind(rules, "コマンド", "/h",
                 "ホストがチャットに打つコマンド。「/h」で隠れ鬼を始めてトラックへ移る(トラックでは鬼を選び直す)、「/h stop」でやめる、" +
-                "「/h oni 名前」で次の鬼を決める(名前の一部でよい。「、」か「,」で区切って何人でも)");
+                "「/h oni 名前」で次の鬼を決める(名前の一部でよい。「、」か「,」で区切って何人でも)、「/h lv 番号」で次のレベルの番号を決める(トラックで)");
             SeekerCount = Config.Bind(rules, "鬼の人数", 1,
                 new ConfigDescription("1 レベルの鬼の人数(逃げる人が少なくとも 1 人残るように減らす)。鬼どうしはふつうに見える。" +
                     "鬼が全員倒れる(抜ける)と逃げる人の勝ち", new AcceptableValueRange<int>(1, 10)));
@@ -113,8 +123,11 @@ namespace HideAndSeek
                     new AcceptableValueRange<float>(0f, 3f)));
             EndSeconds = Config.Bind(rules, "勝負がついてからトラックへ移る秒数", 5f,
                 new ConfigDescription("勝ち負けが決まって、残っている人に知らせてから、レベルを終えてトラックへ移るまでの秒数", new AcceptableValueRange<float>(2f, 60f)));
-            CountWinAsCleared = Config.Bind(rules, "逃げる人の勝ちでレベルクリア", true,
-                "逃げる人が勝ったら、レベルをクリアしたことにする(次のレベルが 1 つ進む)。鬼の勝ちでは進まない");
+            Progress = Config.Bind(rules, "レベルを進める", LevelProgress.毎回,
+                "勝負がついたあと、次のレベル(難しさ・レベルの番号)を 1 つ進めるか。毎回 = 勝ち負けに関係なく進める、逃げる人の勝ち = 逃げる人が勝ったときだけ、" +
+                "進めない = ずっと同じレベル。トラックで「/h lv 番号」と打つと、次のレベルの番号を決められる");
+            FullHealOnStart = Config.Bind(rules, "レベルの始まりに体力を満タンにする", true,
+                "隠れ鬼のレベルの始まりに、鬼も逃げる人も体力を最大まで回復する(前のレベルで倒れた人は、体力 1 で始まるため)");
             VisitShop = Config.Bind(rules, "勝負のあとショップに寄る", false,
                 "ON なら、逃げる人の勝ちのあと、ふつうどおりショップを通ってトラックへ行く。OFF ならすぐトラックへ");
             NoGameOver = Config.Bind(rules, "全滅してもゲームオーバーにしない", true,
@@ -197,6 +210,8 @@ namespace HideAndSeek
             const string monitor = "モニター";
             MonitorTextSize = Config.Bind(monitor, "文字の大きさ(%)", 70,
                 new ConfigDescription("トラックのモニターに出す文字の大きさの上限(枠に収まらなければ、自動で小さくする)", new AcceptableValueRange<int>(30, 100)));
+            MonitorLineSpacing = Config.Bind(monitor, "行の間隔(%)", 110,
+                new ConfigDescription("行と行の間隔(文字の行の高さを 100 とする)。小さいと詰まり、大きいと文字が小さくなる", new AcceptableValueRange<int>(90, 200)));
 
             const string haul = "納品額";
             HaulByPlayers = Config.Bind(haul, "人数で調節する", true,

@@ -59,6 +59,9 @@ namespace HideAndSeek
         private static LevelGenerator setupFor;
         private static int round; // レベルを離れる・やめるたびに増やす(待っている途中の処理を止めるため)
 
+        /// <summary>今の回の番号(レベルを離れる・やめると変わる)。</summary>
+        internal static int Round => round;
+
         /// <summary>このレベルの鬼のうち、部屋にいる人。</summary>
         internal static List<PlayerAvatar> Seekers => SeekerIds.Select(Net.Find).Where(p => p).ToList();
 
@@ -527,12 +530,16 @@ namespace HideAndSeek
             foreach (PlayerAvatar seeker in seekers)
             {
                 Boosts.GrantSeeker(seeker);
+                if (Plugin.FullHealOnStart.Value)
+                {
+                    runnerFill(seeker); // 強化で最大体力が増えてから
+                }
             }
             foreach (PlayerAvatar hider in hiders)
             {
                 if (Net.Alive(hider))
                 {
-                    HiderHealth.Cap(hider);
+                    HiderHealth.Cap(hider, Plugin.FullHealOnStart.Value);
                     Boosts.GrantHider(hider);
                 }
             }
@@ -543,6 +550,39 @@ namespace HideAndSeek
             {
                 Release(seekers);
             }
+        }
+
+        private static void runnerFill(PlayerAvatar player)
+        {
+            if (Runner.Instance)
+            {
+                Runner.Instance.StartCoroutine(HiderHealth.FillLater(player, 1f));
+            }
+        }
+
+        /// <summary>「/h lv 番号」: 次のレベルの番号を決める(トラックで。ゲームの開発用コマンド levelnum と同じ)。</summary>
+        internal static void SetLevel(PlayerAvatar host, string text)
+        {
+            var rm = RunManager.instance;
+            if (!rm)
+            {
+                return;
+            }
+            if (!SemiFunc.RunIsLobby())
+            {
+                Net.Speak(host, "レベルの番号は、トラックで決めてください");
+                return;
+            }
+            if (!int.TryParse((text ?? "").Trim(), out int level) || level < 1 || level > 999)
+            {
+                Net.Speak(host, "「/h lv 番号」で、次のレベルの番号を決めます");
+                return;
+            }
+            rm.levelsCompleted = level - 1;
+            SemiFunc.StatSetRunLevel(rm.levelsCompleted);
+            MonitorVersion++;
+            Plugin.Log.LogInfo($"次のレベルを {level} にしました");
+            Net.Speak(host, $"次はレベル {level}！");
         }
 
         private static void KeepSeekerInTruck(PlayerAvatar seeker)
@@ -589,7 +629,7 @@ namespace HideAndSeek
         /// 逃げる人の復活を、鬼の PC には送らないか(Levels の Revive の前の処理から呼ぶ)。
         /// 鬼の PC では倒れたままなので、見えないまま。鬼がホストのときは、ホストの PC で見た目を消し続けている(LocalHide)。
         /// </summary>
-        internal static bool HideReviveFromSeekers(PlayerAvatar player) =>
+        internal static bool HiddenFromSeekers(PlayerAvatar player) =>
             Enabled && Plugin.HideFromSeeker.Value && IsHider(player) &&
             (Phase == Phase.Setup || Phase == Phase.Hiding || Phase == Phase.Seeking);
 
@@ -1000,7 +1040,7 @@ namespace HideAndSeek
             // 行が折り返すと小さい文字になるので、1 行を短くする
             var lines = new List<string>
             {
-                $"【隠れ鬼】 次の鬼: <color=#FF6060>{Escape(NamesOf(NextSeekerIds))}</color>",
+                $"【隠れ鬼 Lv.{(RunManager.instance ? RunManager.instance.levelsCompleted + 1 : 1)}】 次の鬼: <color=#FF6060>{Escape(NamesOf(NextSeekerIds))}</color>",
             };
             if (!string.IsNullOrEmpty(LastResult))
             {

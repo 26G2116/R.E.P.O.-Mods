@@ -108,6 +108,8 @@ namespace HideAndSeek
                 lines = lines.Take(11).ToList();
             }
             int size = CurrentMaxSize();
+            int percent = Plugin.MonitorLineSpacing.Value;
+            MonitorProbe.Spacing spacing = MonitorProbe.Estimate(size, percent);
             int contentLines = lines.Count;
             string diagnosis = "測定できませんでした";
             bool overlaps = false;
@@ -117,15 +119,20 @@ namespace HideAndSeek
                 {
                     for (;; size -= 5)
                     {
-                        contentLines = probe.CountLines(Format(lines, size));
-                        bool fits = contentLines <= 11 && probe.Fits(size, contentLines + 1) && probe.FitsText(Compose(lines, size));
-                        diagnosis = probe.Describe(size);
+                        spacing = probe.Solve(size, percent);
+                        contentLines = probe.CountLines(Format(lines, size, spacing));
+                        bool fits = contentLines <= 11 && probe.Fits(spacing, contentLines + 1) && probe.FitsText(Compose(lines, size, spacing));
+                        diagnosis = probe.Describe(spacing);
                         if (fits || size - 5 < MinSize)
                         {
-                            overlaps = probe.Overlaps(Format(lines, size));
+                            overlaps = probe.Overlaps(Format(lines, size, spacing));
                             break;
                         }
                     }
+                }
+                else
+                {
+                    spacing = MonitorProbe.Estimate(size, percent);
                 }
             }
             lastSize = size;
@@ -134,18 +141,24 @@ namespace HideAndSeek
             {
                 Plugin.Log.LogWarning("モニター: 行が重なって見えるかもしれません(測った行の間隔が文字の高さより狭い)");
             }
-            return Compose(lines, size);
+            return Compose(lines, size, spacing);
         }
 
-        /// <summary>押し出し用の行 12 行のあとに、中身の行。</summary>
-        private static string Compose(List<string> lines, int size) =>
-            MonitorProbe.Join(FlushLines(12).Concat(lines.Select(l => MonitorProbe.Sized(l, size))));
+        /// <summary>押し出し用の行 12 行のあとに、中身の行。押し出し用の最後の行は、中身の 1 行目との間をふつうの間隔にする。</summary>
+        private static string Compose(List<string> lines, int size, MonitorProbe.Spacing spacing)
+        {
+            const string dot = "<color=#00000000>.</color>";
+            var all = new List<string>();
+            for (int i = 0; i < 12; i++)
+            {
+                all.Add(MonitorProbe.Line(dot, 1, i == 11 ? spacing.Content : spacing.Flush));
+            }
+            all.AddRange(lines.Select(l => MonitorProbe.Line(l, size, spacing.Content)));
+            return MonitorProbe.Join(all);
+        }
 
-        /// <summary>見えない、とても小さい行(古い文章を押し出す用。改行も小さい文字の中に入れるので、ほとんど高さがない)。</summary>
-        private static IEnumerable<string> FlushLines(int count) =>
-            Enumerable.Repeat(MonitorProbe.Sized("<color=#00000000>.</color>", 1), count);
-
-        /// <summary>中身の行(上から 1 行ずつ消えても崩れないように、行ごとに大きさを指定する)。</summary>
-        private static string Format(List<string> lines, int size) => MonitorProbe.Join(lines.Select(l => MonitorProbe.Sized(l, size)));
+        /// <summary>中身の行(上から 1 行ずつ消えても崩れないように、行ごとに大きさと行の高さを指定する)。</summary>
+        private static string Format(List<string> lines, int size, MonitorProbe.Spacing spacing) =>
+            MonitorProbe.Join(lines.Select(l => MonitorProbe.Line(l, size, spacing.Content)));
     }
 }

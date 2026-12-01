@@ -23,25 +23,50 @@ namespace HideAndSeek
 
         private static readonly Dictionary<string, Record> Records = new Dictionary<string, Record>();
 
-        /// <summary>逃げる人の最大体力を設定の値にする(すでにその値なら何もしない)。</summary>
-        internal static void Cap(PlayerAvatar hider)
+        /// <summary>少し待ってから、体力を最大まで回復する(アップグレードで最大体力が増えたあとにするため)。</summary>
+        internal static System.Collections.IEnumerator FillLater(PlayerAvatar player, float delay)
+        {
+            int round = Game.Round;
+            yield return new WaitForSeconds(delay);
+            if (round != Game.Round || !Game.Enabled || !Net.Alive(player) || !player.playerHealth)
+            {
+                yield break;
+            }
+            try
+            {
+                // 本人の PC で、本人の最大体力まで回復する(ホストからも送れる合図)
+                player.playerHealth.HealOther(100000, false);
+                Plugin.Log.LogInfo($"{Net.NameOf(player)} の体力を満タンにしました");
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning($"{Net.NameOf(player)} を回復できませんでした: {e.Message}");
+            }
+        }
+
+        /// <summary>逃げる人の最大体力を設定の値にする(すでにその値なら何もしない)。full なら体力も最大にする。</summary>
+        internal static void Cap(PlayerAvatar hider, bool full = false)
         {
             int cap = Plugin.HiderMaxHealth.Value;
             if (cap <= 0 || !Net.Alive(hider) || !hider.playerHealth)
             {
+                if (cap <= 0 && full && Net.Alive(hider) && Runner.Instance)
+                {
+                    Runner.Instance.StartCoroutine(FillLater(hider, 0.5f));
+                }
                 return;
             }
             try
             {
                 PlayerHealth ph = hider.playerHealth;
-                if (ph.maxHealth == cap)
+                if (ph.maxHealth == cap && (!full || ph.health >= cap))
                 {
                     return;
                 }
                 int health = ph.health;
                 int max = ph.maxHealth;
-                // 下げるときは今の体力を最大までに、上げるときは増えた分だけ足す(アップグレードと同じ)
-                int set = Mathf.Max(1, cap < max ? Mathf.Min(health, cap) : Mathf.Min(cap, health + (cap - max)));
+                // 満タンにしないときは、下げるなら今の体力を最大までに、上げるなら増えた分だけ足す(アップグレードと同じ)
+                int set = full ? cap : Mathf.Max(1, cap < max ? Mathf.Min(health, cap) : Mathf.Min(cap, health + (cap - max)));
                 string id = Net.IdOf(hider);
                 if (Records.TryGetValue(id, out Record record))
                 {

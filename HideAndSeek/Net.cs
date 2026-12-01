@@ -448,6 +448,49 @@ namespace HideAndSeek
             }
         }
 
+        /// <summary>
+        /// その人のつかむ線と、つかんだ点の見た目を出す・消す(ホストの PC の中だけ。つかんでいる状態は変えない)。
+        /// 出すときは、つかんでいる間だけ線を出す。
+        /// </summary>
+        internal static void SetGrabVisuals(PlayerAvatar player, bool visible)
+        {
+            PhysGrabber grabber = player ? player.physGrabber : null;
+            if (!grabber)
+            {
+                return;
+            }
+            try
+            {
+                LineRenderer line = grabber.physGrabBeamScript ? grabber.physGrabBeamScript.lineRenderer : null;
+                bool lineOn = visible && grabber.physGrabBeamActive;
+                if (line && line.enabled != lineOn)
+                {
+                    line.enabled = lineOn;
+                }
+                SetRenderers(grabber.physGrabPoint, visible);
+                SetRenderers(grabber.physGrabPointVisualGrid, visible);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogDebug($"つかむ線の見た目を変えられませんでした: {e.Message}");
+            }
+        }
+
+        private static void SetRenderers(Transform root, bool visible)
+        {
+            if (!root)
+            {
+                return;
+            }
+            foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (renderer && renderer.enabled != visible)
+                {
+                    renderer.enabled = visible;
+                }
+            }
+        }
+
         private static void Apply(PlayerAvatar player, Light[] lights, bool visible)
         {
             try
@@ -458,7 +501,12 @@ namespace HideAndSeek
                 }
                 if (visible)
                 {
+                    SetGrabVisuals(player, true);
                     return; // ライトは RestoreLights で戻す
+                }
+                if (player.physGrabber && player.physGrabber.physGrabBeamActive)
+                {
+                    SetGrabVisuals(player, false); // 鬼がホストのとき、逃げる人のつかむ線をホストの画面に出さない
                 }
                 foreach (Light light in lights)
                 {

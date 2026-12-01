@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using TMPro;
 using UnityEngine;
@@ -8,15 +9,27 @@ using Object = UnityEngine.Object;
 namespace HideAndSeek
 {
     /// <summary>
-    /// トラックのモニターと同じ設定の、見えない文字(ホストの PC だけ)。送る文章が何行になるか、枠に何行入るかを測る。
+    /// トラックのモニターと同じ設定の、見えない文字(ホストの PC だけ)。送る文章が何行になるか、枠に何行入るか、行の間隔を測る。
     /// モニター本体の文字は使わない(測ると表示中の文章の状態が変わるため)。
     ///
     /// モニターは、枠からはみ出した行を行数に数えない。ゲームは「12 行を超えたら上の行を消す」ので、
     /// 12 行が枠に収まらない大きさの文字だと、古い文章が消えずに残り、下が見切れる。
     /// そのため、はみ出しても全部の行を数える設定で測る。
+    ///
+    /// 行の間隔: モニターの文字には「行間 -60」が設定されていて、TextMeshPro は 1 行ごとに「行間 × もとの文字の大きさ × 0.01」を
+    /// 足す(文字を小さくしても変わらない)。そのため、文字を小さくすると行が重なった(0.2.6 まで)。
+    /// 行の高さを数値(枠の座標)で指定し、このずれを測って打ち消す(行の間隔 = 指定した値 + ずれ)。
     /// </summary>
     internal sealed class MonitorProbe : IDisposable
     {
+        /// <summary>行の高さの指定(line-height の値)。</summary>
+        internal struct Spacing
+        {
+            public float Target;  // 中身の行の間隔
+            public float Content; // 中身の行(と押し出し用の最後の行)の line-height
+            public float Flush;   // 押し出し用の行の line-height(ほとんど高さがないように)
+        }
+
         private readonly GameObject go;
         private readonly TextMeshProUGUI probe;
         private readonly TextMeshProUGUI source;
@@ -86,6 +99,22 @@ namespace HideAndSeek
             }
         }
 
+        // ---------------------------------------------------------------- 文章の組み立て
+
+        /// <summary>1 行(行の高さと大きさを指定する。大きさの閉じるタグは Join が次の行の頭に置く)。</summary>
+        internal static string Line(string text, int size, float lineHeight) =>
+            $"<line-height={lineHeight.ToString("0.####", CultureInfo.InvariantCulture)}><size={size}%>{text}";
+
+        /// <summary>
+        /// Line の行をつなぐ。
+        /// - 行ごとに行の高さを指定するので、ゲームが上から 1 行ずつ(改行まで)消しても崩れない
+        /// - 改行も同じ大きさの中に入れ、閉じるタグは次の行の頭に置く(余った閉じるタグは何もしない)
+        /// - 最後に行の高さの指定を閉じる(あとから来るほかの人のチャットに効かないように)
+        /// </summary>
+        internal static string Join(IEnumerable<string> lines) => string.Join("\n</size>", lines) + "</size></line-height>";
+
+        // ---------------------------------------------------------------- 測る
+
         /// <summary>文章が何行になるか(折り返しを含む)。</summary>
         internal int CountLines(string text)
         {
@@ -94,32 +123,73 @@ namespace HideAndSeek
             return probe.textInfo != null ? probe.textInfo.lineCount : 0;
         }
 
-        /// <summary>1 行(大きさを指定する。閉じるタグは Join が次の行の頭に置く)。</summary>
-        internal static string Sized(string text, int size) => $"<size={size}%>{text}";
-
-        /// <summary>
-        /// Sized の行をつなぐ。
-        /// - 改行も同じ大きさの中に入れる。大きさの指定を改行の前で閉じると、行の間隔はふつうの大きさの行のままになる
-        /// - 行の間隔は、TextMeshPro が行の文字の高さから決める(行の高さは指定しない)。
-        ///   line-height の % 指定は、直前の文字の字体で計算される。日本語は代わりの字体で描かれるので、行が日本語で終わると
-        ///   次の行の間隔が極端に狭くなり、行が重なった(0.2.2 まで。測った間隔は文字の高さの 1/4 以下だった)
-        /// - ゲームは上から 1 行ずつ(改行まで)消すので、閉じるタグは次の行の頭に置く(余った閉じるタグは何もしない)
-        /// </summary>
-        internal static string Join(IEnumerable<string> sizedLines) => string.Join("\n</size>", sizedLines) + "</size>";
-
-        /// <summary>行と行の間隔(大きさを指定した行)。</summary>
-        private float Pitch(int size)
+        /// <summary>この大きさの文字の行の高さ(上端から下端まで)を測り、行の間隔がその percent% になる指定を決める。</summary>
+        internal Spacing Solve(int size, int percent)
         {
-            const int count = 12;
-            if (CountLines(Join(Enumerable.Repeat(Sized("あ", size), count))) < count)
+            float extent = Extent(size);
+            if (extent <= 0f)
             {
-                return -1f;
+                extent = source.fontSize * size / 100f * 1.2f;
             }
-            var lines = probe.textInfo.lineInfo;
-            return (lines[0].baseline - lines[count - 1].baseline) / (count - 1);
+            float target = extent * percent / 100f;
+            float offset = Offset(size, out bool ok);
+            float flushOffset = Offset(1, out bool flushOk);
+            if (!ok)
+            {
+                offset = EstimatedOffset(source);
+            }
+            if (!flushOk)
+            {
+                flushOffset = offset;
+            }
+            return new Spacing
+            {
+                Target = target,
+                Content = Mathf.Max(0.001f, target - offset),
+                Flush = Mathf.Max(0f, 0.002f - flushOffset),
+            };
         }
 
-        /// <summary>行が上下で重なっているか(上の行の下端より、下の行の上端が上にある)。ログ用。</summary>
+        /// <summary>測れないときの見積もり(TextMeshPro の計算どおり: 行間 × もとの文字の大きさ × 0.01)。</summary>
+        internal static Spacing Estimate(int size, int percent)
+        {
+            var screen = TruckScreenText.instance;
+            TextMeshProUGUI text = screen ? screen.textMesh : null;
+            float fontSize = text ? text.fontSize : 0.3f;
+            float offset = text ? EstimatedOffset(text) : 0f;
+            float target = fontSize * size / 100f * 1.2f * percent / 100f;
+            return new Spacing { Target = target, Content = Mathf.Max(0.001f, target - offset), Flush = Mathf.Max(0f, 0.002f - offset) };
+        }
+
+        private static float EstimatedOffset(TextMeshProUGUI text) => (text.lineSpacing + text.paragraphSpacing) * text.fontSize * 0.01f;
+
+        private float Extent(int size)
+        {
+            if (CountLines(Join(new[] { Line("あ", size, 1f) })) < 1)
+            {
+                return 0f;
+            }
+            TMP_LineInfo line = probe.textInfo.lineInfo[0];
+            return Mathf.Max(0f, line.ascender - line.descender);
+        }
+
+        /// <summary>行の高さを指定したときの「行の間隔 − 指定した値」(行間の設定などで決まるずれ)。</summary>
+        private float Offset(int size, out bool ok)
+        {
+            const float height = 1f;
+            const int count = 12;
+            ok = false;
+            if (CountLines(Join(Enumerable.Repeat(Line("あ", size, height), count))) < count)
+            {
+                return 0f;
+            }
+            var lines = probe.textInfo.lineInfo;
+            float pitch = (lines[0].baseline - lines[count - 1].baseline) / (count - 1);
+            ok = pitch > 0f;
+            return pitch - height;
+        }
+
+        /// <summary>行が上下で重なっているか(上の行の下端より、下の行の上端がかなり上にある)。ログ用。</summary>
         internal bool Overlaps(string text)
         {
             int count = CountLines(text);
@@ -152,36 +222,8 @@ namespace HideAndSeek
             return height <= 0f || height <= usableHeight;
         }
 
-        /// <summary>指定した大きさの行 lines 行が、枠に収まるか。</summary>
-        internal bool Fits(int size, int lines)
-        {
-            float pitch = Pitch(size);
-            if (pitch <= 0f || usableHeight <= 0f || !Plausible(pitch, size))
-            {
-                return true; // 測れなければ、大きさは変えない(送る文章全体の高さは FitsText で測る)
-            }
-            return pitch * lines <= usableHeight;
-        }
-
-        /// <summary>
-        /// 測った行の間隔がもっともらしいか(文字の大きさに比例しているか)。
-        /// ときどき、測る文字の配置がまだ済んでいないなどで、小さい文字なのに間隔が大きく出たり、0 以下になったりする。
-        /// そのまま使うと文字がどんどん小さくなる(30% まで)ので、おかしい値は使わない。
-        /// </summary>
-        private bool Plausible(float pitch, int size)
-        {
-            if (size >= 100)
-            {
-                return true;
-            }
-            float reference = Pitch(100);
-            if (reference <= 0f)
-            {
-                return false;
-            }
-            float expected = reference * size / 100f;
-            return Mathf.Abs(pitch - expected) <= expected * 0.5f;
-        }
+        /// <summary>この間隔の行 lines 行が、枠に収まるか。</summary>
+        internal bool Fits(Spacing spacing, int lines) => usableHeight <= 0f || spacing.Target * lines <= usableHeight;
 
         private static bool maskingLogged;
 
@@ -212,11 +254,10 @@ namespace HideAndSeek
         }
 
         /// <summary>ログ用の説明。</summary>
-        internal string Describe(int size)
+        internal string Describe(Spacing spacing)
         {
-            float pitch = Pitch(size);
-            int capacity = pitch > 0f ? Mathf.FloorToInt(usableHeight / pitch) : -1;
-            return $"枠の高さ {usableHeight:0.#}、行の間隔 {pitch:0.##}、枠に入る行 {capacity}、" +
+            int capacity = spacing.Target > 0f ? Mathf.FloorToInt(usableHeight / spacing.Target) : -1;
+            return $"枠の高さ {usableHeight:0.#}、行の間隔 {spacing.Target:0.###}(指定 {spacing.Content:0.###})、枠に入る行 {capacity}、" +
                    $"はみ出し {source.overflowMode}、配置 {source.alignment}、元の文字 {source.fontSize:0.#}、行間の設定 {source.lineSpacing:0.#}";
         }
 
