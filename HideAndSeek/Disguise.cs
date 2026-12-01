@@ -18,6 +18,7 @@ namespace HideAndSeek
         private sealed class Entry
         {
             public string HiderId;
+            public string Prefab; // 見た目に使った貴重品(ほかの人とかぶらないように選ぶ)
             public PhysGrabObject Obj;
             public float GrabbedSince = -1f;
             public bool GrabTriggered;    // このつかみで、もう転ばせた
@@ -57,7 +58,7 @@ namespace HideAndSeek
             {
                 return;
             }
-            PrefabRef prefab = PickPrefab();
+            PrefabRef prefab = PickPrefab(id);
             if (prefab == null)
             {
                 Plugin.Log.LogWarning("見た目に使う貴重品が見つからないので、貴重品の見た目は出しません");
@@ -100,7 +101,7 @@ namespace HideAndSeek
                     // 爆発などの「物を消す」当たり方でも消えないようにする
                     obj.impactDetector.destroyDisable = true;
                 }
-                Entries[id] = new Entry { HiderId = id, Obj = obj };
+                Entries[id] = new Entry { HiderId = id, Prefab = prefab.ResourcePath, Obj = obj };
                 Plugin.Log.LogInfo($"{Net.NameOf(hider)} の見た目: {go.name.Replace("(Clone)", "").Trim()}");
             }
             catch (Exception e)
@@ -316,28 +317,56 @@ namespace HideAndSeek
             }
         }
 
-        /// <summary>このレベルの小さめの貴重品から 1 つ選ぶ。</summary>
-        private static PrefabRef PickPrefab()
+        /// <summary>
+        /// このレベルの小サイズの貴重品から、ランダムに 1 つ選ぶ(そのレベルに出る貴重品なので、まわりから浮かない)。
+        /// ほかの逃げる人が今使っていない貴重品を選ぶ。種類が人数より少なければ、使っている人が少ないものから選ぶ。
+        /// 小サイズがなければ、極小・中サイズから。
+        /// </summary>
+        private static PrefabRef PickPrefab(string hiderId)
         {
             var vd = ValuableDirector.instance;
             if (!vd)
             {
                 return null;
             }
-            var pool = new List<PrefabRef>();
-            if (vd.smallValuables != null)
+            List<PrefabRef> pool = Distinct(vd.smallValuables);
+            if (pool.Count == 0)
             {
-                pool.AddRange(vd.smallValuables.Where(p => p != null && !string.IsNullOrEmpty(p.ResourcePath)));
+                pool = Distinct(vd.tinyValuables);
             }
-            if (pool.Count == 0 && vd.tinyValuables != null)
+            if (pool.Count == 0)
             {
-                pool.AddRange(vd.tinyValuables.Where(p => p != null && !string.IsNullOrEmpty(p.ResourcePath)));
+                pool = Distinct(vd.mediumValuables);
             }
-            if (pool.Count == 0 && vd.mediumValuables != null)
+            if (pool.Count == 0)
             {
-                pool.AddRange(vd.mediumValuables.Where(p => p != null && !string.IsNullOrEmpty(p.ResourcePath)));
+                return null;
             }
-            return pool.Count > 0 ? pool[UnityEngine.Random.Range(0, pool.Count)] : null;
+            var used = new Dictionary<string, int>();
+            foreach (Entry entry in Entries.Values)
+            {
+                if (entry.HiderId != hiderId && entry.Prefab != null && Exists(entry))
+                {
+                    used[entry.Prefab] = (used.TryGetValue(entry.Prefab, out int n) ? n : 0) + 1;
+                }
+            }
+            int Uses(PrefabRef p) => used.TryGetValue(p.ResourcePath, out int n) ? n : 0;
+            int fewest = pool.Min(Uses);
+            var candidates = pool.Where(p => Uses(p) == fewest).ToList();
+            return candidates[UnityEngine.Random.Range(0, candidates.Count)];
+        }
+
+        /// <summary>貴重品の一覧から、同じもの(レベルの組み合わせで重なることがある)を除く。</summary>
+        private static List<PrefabRef> Distinct(List<PrefabRef> list)
+        {
+            if (list == null)
+            {
+                return new List<PrefabRef>();
+            }
+            return list.Where(p => p != null && !string.IsNullOrEmpty(p.ResourcePath))
+                       .GroupBy(p => p.ResourcePath)
+                       .Select(g => g.First())
+                       .ToList();
         }
     }
 }
