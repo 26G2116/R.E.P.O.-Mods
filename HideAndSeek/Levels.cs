@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using HarmonyLib;
 
 namespace HideAndSeek
@@ -174,6 +175,51 @@ namespace HideAndSeek
             Plugin.Log.LogInfo("トラックへ移ります");
         }
 
+        /// <summary>この復活は、鬼の PC に送らなかった(鬼の画面では倒れたまま = 見えないまま)。</summary>
+        private static readonly System.Collections.Generic.HashSet<PlayerAvatar> RevivedWithoutSeekers = new System.Collections.Generic.HashSet<PlayerAvatar>();
+
+        /// <summary>
+        /// 逃げる人の復活(納品所の完了・トラック。ホストが決める)を、鬼の PC には送らない。
+        /// ゲームは ReviveRPC を全員に送る。ホストからしか受け付けない合図なので、ホストが鬼以外の一人ひとりに送る。
+        /// 鬼の PC では倒れたままなので、復活した人が一瞬見えることも、隠し直すときの「倒れる」演出もない。
+        /// </summary>
+        [HarmonyPatch(typeof(PlayerAvatar), nameof(PlayerAvatar.Revive))]
+        private static class ReviveSendPatch
+        {
+            [HarmonyPriority(Priority.Low)]
+            private static bool Prefix(PlayerAvatar __instance, bool _revivedByTruck)
+            {
+                try
+                {
+                    if (!SemiFunc.IsMultiplayer() || !SemiFunc.IsMasterClient() || !__instance || !__instance.photonView ||
+                        !Game.HideReviveFromSeekers(__instance))
+                    {
+                        return true;
+                    }
+                    var skip = Net.Owners(Game.Seekers.Where(s => s && !s.isLocal));
+                    if (skip.Count == 0)
+                    {
+                        return true; // 鬼がホストだけ: ホストの PC では見た目を消し続けている
+                    }
+                    RevivedWithoutSeekers.Add(__instance);
+                    foreach (Photon.Realtime.Player target in Photon.Pun.PhotonNetwork.PlayerList)
+                    {
+                        if (!skip.Contains(target))
+                        {
+                            __instance.photonView.RPC("ReviveRPC", target, _revivedByTruck);
+                        }
+                    }
+                    Plugin.Log.LogInfo($"{Net.NameOf(__instance)} の復活を、鬼の PC には送りませんでした");
+                    return false;
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogWarning($"復活の送り先を変えられませんでした(ふつうに送ります): {e.Message}");
+                    return true;
+                }
+            }
+        }
+
         [HarmonyPatch(typeof(PlayerAvatar), nameof(PlayerAvatar.ReviveRPC))]
         private static class RevivePatch
         {
@@ -183,7 +229,7 @@ namespace HideAndSeek
                 {
                     if (SemiFunc.IsMasterClientOrSingleplayer())
                     {
-                        Game.OnRevived(__instance);
+                        Game.OnRevived(__instance, RevivedWithoutSeekers.Remove(__instance) || Game.Seekers.All(s => s && s.isLocal));
                     }
                 }
                 catch (Exception e)

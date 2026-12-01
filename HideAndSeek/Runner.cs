@@ -29,7 +29,7 @@ namespace HideAndSeek
                 Game.Cleanup(false);
                 Game.Enabled = false;
                 Game.Phase = Phase.Off;
-                Game.NextSeekerId = null;
+                Game.NextSeekerIds.Clear();
                 Game.NextSeekerManual = false;
                 Plugin.Log.LogInfo("メニューに戻ったので、隠れ鬼をやめます");
             }

@@ -18,11 +18,12 @@ namespace HideAndSeek
     {
         public const string PluginGuid = "shunm.HideAndSeek";
         public const string PluginName = "HideAndSeek";
-        public const string PluginVersion = "0.2.5";
+        public const string PluginVersion = "0.2.6";
 
         internal static ManualLogSource Log;
 
         internal static ConfigEntry<string> Command;
+        internal static ConfigEntry<int> SeekerCount;
         internal static ConfigEntry<float> SeekerLockSeconds;
         internal static ConfigEntry<float> TeleportMinDistance;
         internal static ConfigEntry<float> ExtractionSeconds;
@@ -64,6 +65,9 @@ namespace HideAndSeek
         internal static ConfigEntry<string> PenaltyLine;
 
         // 逃げる人
+        internal static ConfigEntry<int> HiderMaxHealth;
+        internal static ConfigEntry<float> ReviveInvisibleSeconds;
+        internal static ConfigEntry<bool> KeepItemsOnDeath;
         internal static ConfigEntry<bool> HiderPlayerCount;
         internal static ConfigEntry<bool> HiderTranq;
         internal static ConfigEntry<int> TranqStartBattery;
@@ -83,7 +87,10 @@ namespace HideAndSeek
             const string rules = "隠れ鬼";
             Command = Config.Bind(rules, "コマンド", "/h",
                 "ホストがチャットに打つコマンド。「/h」で隠れ鬼を始めてトラックへ移る(トラックでは鬼を選び直す)、「/h stop」でやめる、" +
-                "「/h oni 名前」で次の鬼を決める(名前の一部でよい)");
+                "「/h oni 名前」で次の鬼を決める(名前の一部でよい。「、」か「,」で区切って何人でも)");
+            SeekerCount = Config.Bind(rules, "鬼の人数", 1,
+                new ConfigDescription("1 レベルの鬼の人数(逃げる人が少なくとも 1 人残るように減らす)。鬼どうしはふつうに見える。" +
+                    "鬼が全員倒れる(抜ける)と逃げる人の勝ち", new AcceptableValueRange<int>(1, 10)));
             SeekerLockSeconds = Config.Bind(rules, "鬼が出られない秒数", 20f,
                 new ConfigDescription("レベルが始まってからこの秒数、鬼はトラックから出られない(出るとトラックに戻される)", new AcceptableValueRange<float>(0f, 300f)));
             TeleportMinDistance = Config.Bind(rules, "逃げる人を飛ばす距離", 30f,
@@ -149,6 +156,10 @@ namespace HideAndSeek
             SeekerItemsToTruck = Config.Bind(seeker, "鬼の持ち物はトラックに置く", true,
                 "鬼がインベントリに入れていた自分の持ち物を、そのレベルではインベントリに入れずトラックに置く(1〜3 番を武器のために空ける)");
 
+            KeepItemsOnDeath = Config.Bind(rules, "倒れても持ち物を落とさない", true,
+                "隠れ鬼の最中に倒れた人(逃げる人・鬼)のインベントリの物を、倒れた場所に落とさず、誰にも見えない場所に預ける。生き返ったらインベントリに戻す。" +
+                "手に持っていた物は、ふつうどおり落ちる");
+
             const string penalty = "鬼の罰";
             PunishValuables = Config.Bind(penalty, "本物の貴重品をつかむと吹っ飛ぶ", true,
                 "鬼が探している間に、逃げる人の見た目ではない貴重品をつかむと、アップスクリームのように吹っ飛ぶ(つかんだ物は離す)");
@@ -165,6 +176,11 @@ namespace HideAndSeek
                 "吹っ飛ぶときに鬼にしゃべらせる言葉(全員に見える・聞こえる。空ならしゃべらない)");
 
             const string hider = "逃げる人";
+            HiderMaxHealth = Config.Bind(hider, "最大体力", 50,
+                new ConfigDescription("隠れ鬼のレベルの間、逃げる人の最大体力をこの値にする(今の体力が多ければ減らす。回復もこの値まで)。" +
+                    "レベルを離れるときに、受けたダメージの分だけ減らして、もとの最大体力に戻す。0 なら変えない", new AcceptableValueRange<int>(0, 1000)));
+            ReviveInvisibleSeconds = Config.Bind(hider, "生き返ってから見た目を出すまでの秒数", 5f,
+                new ConfigDescription("逃げる人が生き返ってから、この秒数は貴重品の見た目も出さない(鬼には完全に見えない。生き返りは鬼の PC に送らない)", new AcceptableValueRange<float>(1f, 60f)));
             HiderPlayerCount = Config.Bind(hider, "生存人数を見られる", true,
                 "逃げる人に、そのレベルの間だけアップグレード「マップに生きている人数を表示」を 1 段与える(レベルが終わると戻す)");
             HiderTranq = Config.Bind(hider, "麻酔銃", true,

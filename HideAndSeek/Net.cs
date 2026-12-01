@@ -99,13 +99,14 @@ namespace HideAndSeek
         /// <summary>
         /// プレイヤーにしゃべらせる。ただし鬼の PC には送らない(鬼の画面で見えなくしている人の声で、居場所が分からないように)。
         /// </summary>
-        internal static void SpeakExcept(PlayerAvatar player, string text, PlayerAvatar except)
+        internal static void SpeakExcept(PlayerAvatar player, string text, IEnumerable<PlayerAvatar> except)
         {
             if (!player || string.IsNullOrEmpty(text))
             {
                 return;
             }
-            if (!SemiFunc.IsMultiplayer() || !except || !except.photonView || except.photonView.Owner == null)
+            var skip = Owners(except);
+            if (!SemiFunc.IsMultiplayer() || skip.Count == 0)
             {
                 Speak(player, text);
                 return;
@@ -114,7 +115,7 @@ namespace HideAndSeek
             {
                 foreach (Player target in PhotonNetwork.PlayerList)
                 {
-                    if (target != except.photonView.Owner)
+                    if (!skip.Contains(target))
                     {
                         player.photonView.RPC("ChatMessageSendRPC", target, text, false, "ja-JP");
                     }
@@ -305,17 +306,34 @@ namespace HideAndSeek
             }
         }
 
-        /// <summary>ほかの人の PC から、この物を消す(鬼の PC と、ホストの PC は残す)。</summary>
-        internal static void DestroyOnOthers(PhotonView view, PlayerAvatar keepFor)
+        /// <summary>その人たちの PC(Photon のプレイヤー)。</summary>
+        internal static HashSet<Player> Owners(IEnumerable<PlayerAvatar> players)
+        {
+            var owners = new HashSet<Player>();
+            if (players != null)
+            {
+                foreach (PlayerAvatar player in players)
+                {
+                    if (player && player.photonView && player.photonView.Owner != null)
+                    {
+                        owners.Add(player.photonView.Owner);
+                    }
+                }
+            }
+            return owners;
+        }
+
+        /// <summary>ほかの人の PC から、この物を消す(鬼たちの PC と、ホストの PC は残す)。</summary>
+        internal static void DestroyOnOthers(PhotonView view, IEnumerable<PlayerAvatar> keepFor)
         {
             if (!view || !SemiFunc.IsMultiplayer())
             {
                 return;
             }
-            Player keep = keepFor && keepFor.photonView ? keepFor.photonView.Owner : null;
+            var keep = Owners(keepFor);
             foreach (Player target in PhotonNetwork.PlayerListOthers)
             {
-                if (target == keep)
+                if (keep.Contains(target))
                 {
                     continue;
                 }

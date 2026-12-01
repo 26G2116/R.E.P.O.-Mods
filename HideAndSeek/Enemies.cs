@@ -19,7 +19,7 @@ namespace HideAndSeek
         private static readonly HashSet<EnemyParent> Released = new HashSet<EnemyParent>();
         private static bool active;
         private static int lastCompleted;
-        private static string unseenId;
+        private static readonly List<string> UnseenIds = new List<string>(); // 敵から見えなくした鬼
 
         /// <summary>出発するとき(次のレベルの敵をこのやり方にする)。</summary>
         internal static void OnDepart()
@@ -34,7 +34,7 @@ namespace HideAndSeek
             active = false;
             Released.Clear();
             lastCompleted = 0;
-            SetSeekerUnseen(null);
+            SetSeekersUnseen(null);
         }
 
         private static bool Controlling =>
@@ -204,26 +204,36 @@ namespace HideAndSeek
 
         // ---------------------------------------------------------------- 鬼は敵に見つからない
 
-        internal static void SetSeekerUnseen(PlayerAvatar seeker)
+        internal static void SetSeekersUnseen(List<PlayerAvatar> seekers)
         {
             try
             {
                 var director = EnemyDirector.instance;
-                if (unseenId != null && director && director.debugNoVision != null)
+                if (director && director.debugNoVision != null)
                 {
-                    director.debugNoVision.Remove(unseenId);
+                    foreach (string id in UnseenIds)
+                    {
+                        director.debugNoVision.Remove(id);
+                    }
                 }
-                unseenId = null;
-                if (!seeker || !Plugin.SeekerUnseen.Value || !director || director.debugNoVision == null || string.IsNullOrEmpty(seeker.steamID))
+                UnseenIds.Clear();
+                if (seekers == null || !Plugin.SeekerUnseen.Value || !director || director.debugNoVision == null)
                 {
                     return;
                 }
-                if (!director.debugNoVision.Contains(seeker.steamID))
+                foreach (PlayerAvatar seeker in seekers)
                 {
-                    director.debugNoVision.Add(seeker.steamID);
-                    unseenId = seeker.steamID;
+                    if (!seeker || string.IsNullOrEmpty(seeker.steamID))
+                    {
+                        continue;
+                    }
+                    if (!director.debugNoVision.Contains(seeker.steamID))
+                    {
+                        director.debugNoVision.Add(seeker.steamID);
+                        UnseenIds.Add(seeker.steamID);
+                    }
+                    Plugin.Log.LogInfo($"{Net.NameOf(seeker)} は敵に見つからなくなりました");
                 }
-                Plugin.Log.LogInfo($"{Net.NameOf(seeker)} は敵に見つからなくなりました");
             }
             catch (Exception e)
             {

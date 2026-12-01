@@ -13,9 +13,9 @@ namespace HideAndSeek
     /// </summary>
     internal static class Penalty
     {
-        private static float nextAt;
+        private static readonly System.Collections.Generic.Dictionary<string, float> NextAt = new System.Collections.Generic.Dictionary<string, float>();
 
-        internal static void Reset() => nextAt = 0f;
+        internal static void Reset() => NextAt.Clear();
 
         private static void OnGrab(PhysGrabObject obj, PhysGrabber grabber)
         {
@@ -23,17 +23,18 @@ namespace HideAndSeek
             {
                 return;
             }
-            PlayerAvatar seeker = Game.Seeker;
-            if (!seeker || grabber.playerAvatar != seeker || !Net.Alive(seeker))
+            PlayerAvatar seeker = grabber.playerAvatar;
+            if (!Game.IsSeeker(seeker) || !Net.Alive(seeker))
             {
                 return;
             }
             string what = Wrong(obj);
-            if (what == null || Time.time < nextAt)
+            string id = Net.IdOf(seeker);
+            if (what == null || (NextAt.TryGetValue(id, out float next) && Time.time < next))
             {
                 return;
             }
-            nextAt = Time.time + Mathf.Max(0.5f, Plugin.PenaltyCooldown.Value);
+            NextAt[id] = Time.time + Mathf.Max(0.5f, Plugin.PenaltyCooldown.Value);
             Launch(seeker, obj, what);
         }
 

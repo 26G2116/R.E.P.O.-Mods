@@ -26,7 +26,7 @@ namespace HideAndSeek
         }
 
         /// <summary>毎フレーム(ホスト、隠れ鬼の最中)。</summary>
-        internal static void Tick(PlayerAvatar seeker, bool seeking)
+        internal static void Tick(List<PlayerAvatar> seekers, bool seeking)
         {
             if (Time.time < nextRefill)
             {
@@ -45,7 +45,7 @@ namespace HideAndSeek
             {
                 try
                 {
-                    RevealOnSeekerMap(seeker);
+                    RevealOnSeekerMap(seekers);
                 }
                 catch (Exception e)
                 {
@@ -137,29 +137,26 @@ namespace HideAndSeek
         }
 
         /// <summary>鬼のマップに、まだ出していない貴重品を出す(逃げる人の見た目は出さない)。</summary>
-        private static void RevealOnSeekerMap(PlayerAvatar seeker)
+        private static void RevealOnSeekerMap(List<PlayerAvatar> seekers)
         {
-            if (!seeker)
+            if (seekers == null || seekers.Count == 0)
             {
                 return;
             }
-            Player target = SemiFunc.IsMultiplayer() && seeker.photonView ? seeker.photonView.Owner : null;
-            if (SemiFunc.IsMultiplayer() && !seeker.isLocal && target == null)
-            {
-                return;
-            }
+            bool multi = SemiFunc.IsMultiplayer();
+            bool local = !multi || seekers.Any(s => s && s.isLocal);
+            var targets = Net.Owners(seekers.Where(s => s && !s.isLocal));
             foreach (ValuableObject valuable in UnityEngine.Object.FindObjectsByType<ValuableObject>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
                 if (!valuable || Disguise.IsDisguise(valuable))
                 {
                     continue;
                 }
-                bool local = seeker.isLocal || !SemiFunc.IsMultiplayer();
-                if (!local && (!valuable.photonView || valuable.photonView.ViewID == 0))
+                if (multi && targets.Count > 0 && (!valuable.photonView || valuable.photonView.ViewID == 0))
                 {
                     continue;
                 }
-                // 物そのもので覚える(1 人で遊ぶときは通信の番号がない)
+                // 物そのもので覚える(1 人で遊ぶときは通信の番号がない)。鬼はレベルの途中で増えないので、全員にまとめて送る
                 if (!Revealed.Add(valuable.GetInstanceID()))
                 {
                     continue;
@@ -172,9 +169,12 @@ namespace HideAndSeek
                 {
                     valuable.DiscoverRPC();
                 }
-                else
+                if (multi)
                 {
-                    valuable.photonView.RPC("DiscoverRPC", target);
+                    foreach (var target in targets)
+                    {
+                        valuable.photonView.RPC("DiscoverRPC", target);
+                    }
                 }
             }
         }

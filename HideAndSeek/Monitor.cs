@@ -30,7 +30,7 @@ namespace HideAndSeek
                     yield break;
                 }
                 bool due = written < 0 ? TruckPageFinished() || waited >= 90f : written != Game.MonitorVersion;
-                if (due && !ChatTyping() && !string.IsNullOrEmpty(Game.NextSeekerId))
+                if (due && !ChatTyping() && Game.NextSeekerIds.Count > 0)
                 {
                     int version = Game.MonitorVersion;
                     if (TruckMessage(Text(Game.MonitorLines())))

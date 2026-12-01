@@ -17,14 +17,16 @@ namespace HideAndSeek
         Over,     // 勝ち負けが決まった。トラックへ移るのを待つ
     }
 
-    /// <summary>隠れ鬼の進行(ホストの PC)。</summary>
+    /// <summary>隠れ鬼の進行(ホストの PC)。鬼は 1 人以上(設定の「鬼の人数」)。</summary>
     internal static class Game
     {
         internal static bool Enabled;
         internal static Phase Phase = Phase.Off;
-        internal static string NextSeekerId;
+        /// <summary>次のレベルの鬼(トラックで決める)。</summary>
+        internal static readonly List<string> NextSeekerIds = new List<string>();
         internal static bool NextSeekerManual;
-        internal static string SeekerId;
+        /// <summary>このレベルの鬼。</summary>
+        internal static readonly List<string> SeekerIds = new List<string>();
         internal static string LastResult;
         internal static int MonitorVersion;
         /// <summary>このレベルの勝ち負け(null = まだ決まっていない)。</summary>
@@ -35,22 +37,52 @@ namespace HideAndSeek
         private static readonly HashSet<string> Hiders = new HashSet<string>();
         private static readonly Dictionary<string, float> InExtractionSince = new Dictionary<string, float>();
         private static readonly Dictionary<string, float> RehideAt = new Dictionary<string, float>();
-        /// <summary>逃げる人のキャラ(抜けて入り直すと別のキャラになる)。</summary>
-        private static readonly Dictionary<string, int> HiderAvatars = new Dictionary<string, int>();
+        /// <summary>生き返った人に、預かった持ち物を戻す時刻。</summary>
+        private static readonly Dictionary<string, float> RestoreAt = new Dictionary<string, float>();
+        /// <summary>また隠すときに、鬼の PC へ「倒れた」を送り直す人(入り直した人など。復活は鬼の PC に送らないので要らない)。</summary>
+        private static readonly HashSet<string> NeedsHide = new HashSet<string>();
+        /// <summary>このレベルで見たキャラ(抜けて入り直すと別のキャラになる)。</summary>
+        private static readonly HashSet<int> KnownAvatars = new HashSet<int>();
+        /// <summary>入ってきた(入り直した)人を扱う時刻(キャラが出そろうのを待つ)。</summary>
+        private static readonly Dictionary<string, float> JoinedAt = new Dictionary<string, float>();
         /// <summary>入り直した逃げる人(トラックで出てくる)。一度トラックの外に出るまで「トラックに戻った」に数えない。</summary>
         private static readonly HashSet<string> MustLeaveTruck = new HashSet<string>();
+        /// <summary>鬼ごとの: トラックに戻す・しゃべる・転倒の時刻。</summary>
+        private static readonly Dictionary<string, float> NextLockTeleport = new Dictionary<string, float>();
+        private static readonly Dictionary<string, float> NextLockSpeech = new Dictionary<string, float>();
+        private static readonly Dictionary<string, float> SeekerTumbleSince = new Dictionary<string, float>();
         private static float truckSince;
         private static float nextSeekerMissingSince = -1f;
         private static int monitorHiders = -1;   // モニターの納品額の割合を計算したときの逃げる人の数
         private static int requestedHiders = -1; // この人数で書き直しを頼んだ
         private static float lockUntil;
-        private static float nextLockTeleport;
-        private static float nextLockSpeech;
         private static LevelGenerator setupFor;
         private static int round; // レベルを離れる・やめるたびに増やす(待っている途中の処理を止めるため)
-        private static float seekerTumbleSince = -1f;
 
-        internal static PlayerAvatar Seeker => Net.Find(SeekerId);
+        /// <summary>このレベルの鬼のうち、部屋にいる人。</summary>
+        internal static List<PlayerAvatar> Seekers => SeekerIds.Select(Net.Find).Where(p => p).ToList();
+
+        internal static bool IsSeeker(PlayerAvatar player) => player && SeekerIds.Contains(Net.IdOf(player));
+
+        internal static bool IsHider(PlayerAvatar player) => player && Hiders.Contains(Net.IdOf(player));
+
+        /// <summary>この人数で遊ぶときの鬼の人数(逃げる人が少なくとも 1 人残るように)。</summary>
+        internal static int WantedSeekers(int players) => Mathf.Clamp(Plugin.SeekerCount.Value, 1, Mathf.Max(1, players - 1));
+
+        /// <summary>
+        /// この人数でレベルを始めたときに、準備(Setup)で決まる鬼の人数。決めていた鬼(指名で多いこともある)と設定の人数の多いほうを、
+        /// 逃げる人が 1 人は残るように減らす(納品額の計算と、準備で同じ数にする)。
+        /// </summary>
+        internal static int ExpectedSeekers(int players)
+        {
+            int designated = SemiFunc.RunIsLevel() ? SeekerIds.Count : NextSeekerIds.Count;
+            int count = Mathf.Max(designated, WantedSeekers(players));
+            if (players >= 2)
+            {
+                count = Mathf.Min(count, players - 1);
+            }
+            return Mathf.Max(1, count);
+        }
 
         internal static string NameOfId(string id)
         {
@@ -62,7 +94,14 @@ namespace HideAndSeek
             return id != null && Names.TryGetValue(id, out string name) ? name : id ?? "?";
         }
 
-        internal static bool IsHider(PlayerAvatar player) => player && Hiders.Contains(Net.IdOf(player));
+        internal static string NamesOf(IEnumerable<string> ids)
+        {
+            var list = ids.Select(NameOfId).ToList();
+            return list.Count > 0 ? string.Join("・", list) : "?";
+        }
+
+        /// <summary>「鬼が」「鬼が全員」(鬼が何人か)。</summary>
+        private static string SeekerSubject => SeekerIds.Count > 1 ? "鬼が全員" : "鬼が";
 
         // ---------------------------------------------------------------- コマンド
 
@@ -79,8 +118,8 @@ namespace HideAndSeek
                     Net.Speak(host, "隠れ鬼、スタート！");
                     return;
                 }
-                PickNextSeeker();
-                Net.Speak(host, $"鬼を選び直し！ 次の鬼は {NameOfId(NextSeekerId)}！");
+                PickNextSeekers(false);
+                Net.Speak(host, $"鬼を選び直し！ 次の鬼は {NamesOf(NextSeekerIds)}！");
                 return;
             }
             Net.Speak(host, first ? "隠れ鬼、スタート！ トラックへ移ります" : "トラックへ移ります");
@@ -97,28 +136,46 @@ namespace HideAndSeek
             Cleanup(true);
             Enabled = false;
             Phase = Phase.Off;
-            NextSeekerId = null;
+            NextSeekerIds.Clear();
             NextSeekerManual = false;
             MonitorVersion++;
             Net.Speak(host, "隠れ鬼はここまで！");
             Plugin.Log.LogInfo("隠れ鬼をやめました");
         }
 
-        /// <summary>「/h oni 名前」: 次の鬼を決める。</summary>
-        internal static void ChooseSeeker(PlayerAvatar host, string name)
+        /// <summary>
+        /// 「/h oni 名前」: 次の鬼を決める。「、」か「,」で区切って何人でも(名前の一部でよい)。
+        /// 鬼の人数より少なければ、残りは選ぶ。
+        /// </summary>
+        internal static void ChooseSeeker(PlayerAvatar host, string names)
         {
-            PlayerAvatar found = FindByName(name);
-            if (!found)
+            var found = new List<string>();
+            foreach (string name in (names ?? "").Split(new[] { ',', '、', '，', '､' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                Net.Speak(host, $"「{name}」さんが見つかりません");
+                PlayerAvatar player = FindByName(name);
+                if (!player)
+                {
+                    Net.Speak(host, $"「{name.Trim()}」さんが見つかりません");
+                    return;
+                }
+                string id = Net.IdOf(player);
+                if (!found.Contains(id))
+                {
+                    found.Add(id);
+                }
+            }
+            if (found.Count == 0)
+            {
                 return;
             }
             Enabled = true;
-            NextSeekerId = Net.IdOf(found);
+            NextSeekerIds.Clear();
+            NextSeekerIds.AddRange(found);
             NextSeekerManual = true;
+            PickNextSeekers(true); // 足りない分を選ぶ
             MonitorVersion++;
-            Net.Speak(host, $"次の鬼は {Net.NameOf(found)}！");
-            Plugin.Log.LogInfo($"次の鬼(指名): {Net.NameOf(found)}");
+            Net.Speak(host, $"次の鬼は {NamesOf(NextSeekerIds)}！");
+            Plugin.Log.LogInfo($"次の鬼(指名): {NamesOf(NextSeekerIds)}");
         }
 
         private static PlayerAvatar FindByName(string name)
@@ -148,29 +205,46 @@ namespace HideAndSeek
             nextSeekerMissingSince = -1f;
             monitorHiders = -1;
             requestedHiders = -1;
-            if (!NextSeekerManual || !Net.Find(NextSeekerId))
+            if (!NextSeekerManual || NextSeekerIds.Count == 0 || NextSeekerIds.Any(id => !Net.Find(id)))
             {
-                PickNextSeeker();
+                PickNextSeekers(NextSeekerManual);
             }
-            Net.Speak(SemiFunc.PlayerAvatarLocal(), $"次の鬼は {NameOfId(NextSeekerId)}！");
+            Net.Speak(SemiFunc.PlayerAvatarLocal(), $"次の鬼は {NamesOf(NextSeekerIds)}！");
         }
 
-        /// <summary>次の鬼を選ぶ。鬼になった回数が少ない人から、続けて同じ人にならないように。</summary>
-        private static void PickNextSeeker()
+        /// <summary>
+        /// 次の鬼を選ぶ。鬼になった回数が少ない人から、前のレベルの鬼はなるべく続けないように。
+        /// keepPresent なら、いま決まっていて部屋にいる人は残し、足りない分だけ選ぶ。
+        /// </summary>
+        private static void PickNextSeekers(bool keepPresent)
         {
             var players = SemiFunc.PlayerGetAll().Where(p => p).ToList();
             if (players.Count == 0)
             {
                 return;
             }
-            var candidates = players.Where(p => players.Count < 2 || Net.IdOf(p) != SeekerId).ToList();
-            int fewest = candidates.Min(p => SeekerCount.TryGetValue(Net.IdOf(p), out int n) ? n : 0);
-            candidates = candidates.Where(p => (SeekerCount.TryGetValue(Net.IdOf(p), out int n) ? n : 0) == fewest).ToList();
-            PlayerAvatar pick = candidates[UnityEngine.Random.Range(0, candidates.Count)];
-            NextSeekerId = Net.IdOf(pick);
-            NextSeekerManual = false;
+            var chosen = keepPresent ? NextSeekerIds.Where(id => Net.Find(id)).Distinct().ToList() : new List<string>();
+            int wanted = Mathf.Max(chosen.Count, WantedSeekers(players.Count));
+            var candidates = players.Where(p => !chosen.Contains(Net.IdOf(p))).ToList();
+            var fresh = candidates.Where(p => !SeekerIds.Contains(Net.IdOf(p))).ToList();
+            while (chosen.Count < wanted && candidates.Count > 0)
+            {
+                var pool = fresh.Count > 0 ? fresh : candidates;
+                int fewest = pool.Min(p => SeekerCount.TryGetValue(Net.IdOf(p), out int n) ? n : 0);
+                var best = pool.Where(p => (SeekerCount.TryGetValue(Net.IdOf(p), out int n) ? n : 0) == fewest).ToList();
+                PlayerAvatar pick = best[UnityEngine.Random.Range(0, best.Count)];
+                chosen.Add(Net.IdOf(pick));
+                candidates.Remove(pick);
+                fresh.Remove(pick);
+            }
+            NextSeekerIds.Clear();
+            NextSeekerIds.AddRange(chosen);
+            if (!keepPresent)
+            {
+                NextSeekerManual = false;
+            }
             MonitorVersion++;
-            Plugin.Log.LogInfo($"次の鬼: {Net.NameOf(pick)}");
+            Plugin.Log.LogInfo($"次の鬼: {NamesOf(NextSeekerIds)}");
         }
 
         /// <summary>トラックを出発するとき(ホスト)。</summary>
@@ -180,16 +254,20 @@ namespace HideAndSeek
             {
                 return;
             }
-            SeekerId = NextSeekerId;
-            NextSeekerId = null;
+            SeekerIds.Clear();
+            SeekerIds.AddRange(NextSeekerIds);
+            NextSeekerIds.Clear();
             NextSeekerManual = false;
             Phase = Phase.Waiting;
             RoundHidersWon = null;
             setupFor = null;
             round++;
             Enemies.OnDepart();
-            Loadout.ClearSeekerInventory(SeekerId);
-            Plugin.Log.LogInfo($"出発: 鬼は {NameOfId(SeekerId)}");
+            foreach (string id in SeekerIds)
+            {
+                Loadout.ClearSeekerInventory(id);
+            }
+            Plugin.Log.LogInfo($"出発: 鬼は {NamesOf(SeekerIds)}");
         }
 
         // ---------------------------------------------------------------- レベル
@@ -223,10 +301,10 @@ namespace HideAndSeek
             {
                 return;
             }
-            PlayerAvatar seeker = Seeker;
-            if (!seeker)
+            List<PlayerAvatar> seekers = Seekers;
+            if (seekers.Count == 0)
             {
-                // 鬼が部屋から抜けた(鬼の側が全滅したのと同じ)。準備の始めなら、準備が鬼を決め直す
+                // 鬼が全員部屋から抜けた(鬼の側が全滅したのと同じ)。準備の始めなら、準備が鬼を決め直す
                 if (Phase != Phase.Setup)
                 {
                     if (Hiders.Select(Net.Find).Any(Net.Alive))
@@ -242,23 +320,31 @@ namespace HideAndSeek
             }
             if (Phase == Phase.Setup || Phase == Phase.Hiding)
             {
-                KeepSeekerInTruck(seeker); // 逃げる人を隠して飛ばしている間も出さない
+                foreach (PlayerAvatar seeker in seekers)
+                {
+                    KeepSeekerInTruck(seeker); // 逃げる人を隠して飛ばしている間も出さない
+                }
             }
             if (Phase == Phase.Hiding && Time.time >= lockUntil)
             {
-                Release(seeker);
+                Release(seekers);
             }
             if (Phase == Phase.Setup)
             {
                 return;
             }
-            WatchRejoin();
-            Rehide(seeker);
-            ExtractionRule(seeker);
-            Valuables.Tick(seeker, Phase == Phase.Seeking);
-            Loadout.Tick(seeker);
-            ShortenSeekerTumble(seeker);
-            CheckWin(seeker);
+            WatchJoins();
+            HandleJoins(seekers);
+            RestoreItems();
+            Rehide(seekers);
+            ExtractionRule(seekers);
+            Valuables.Tick(seekers, Phase == Phase.Seeking);
+            Loadout.Tick(seekers);
+            foreach (PlayerAvatar seeker in seekers)
+            {
+                ShortenSeekerTumble(seeker);
+            }
+            CheckWin();
         }
 
         /// <summary>
@@ -267,15 +353,17 @@ namespace HideAndSeek
         /// </summary>
         private static void ShortenSeekerTumble(PlayerAvatar seeker)
         {
+            string id = Net.IdOf(seeker);
             PlayerTumble tumble = seeker ? seeker.tumble : null;
             if (!tumble || !tumble.isTumbling || tumble.isPlayerInputTriggered || seeker.isDisabled)
             {
-                seekerTumbleSince = -1f;
+                SeekerTumbleSince.Remove(id);
                 return;
             }
-            if (seekerTumbleSince < 0f)
+            if (!SeekerTumbleSince.TryGetValue(id, out float since))
             {
-                seekerTumbleSince = Time.time;
+                since = Time.time;
+                SeekerTumbleSince[id] = since;
             }
             float speed = Plugin.SeekerTumbleSpeed.Value;
             if (speed > 1f)
@@ -285,13 +373,13 @@ namespace HideAndSeek
                 tumble.tumbleStunTimer = Mathf.Max(0f, tumble.tumbleStunTimer - extra);
             }
             float max = Plugin.SeekerTumbleMaxSeconds.Value;
-            if (max > 0f && Time.time - seekerTumbleSince >= max && (!tumble.physGrabObject || tumble.physGrabObject.playerGrabbing.Count == 0))
+            if (max > 0f && Time.time - since >= max && (!tumble.physGrabObject || tumble.physGrabObject.playerGrabbing.Count == 0))
             {
                 tumble.tumbleOverrideTimer = 0f;
                 tumble.tumbleStunTimer = 0f;
                 tumble.TumbleSet(false, false);
-                seekerTumbleSince = -1f;
-                Plugin.Log.LogInfo("鬼を起き上がらせました");
+                SeekerTumbleSince.Remove(id);
+                Plugin.Log.LogInfo($"鬼 {Net.NameOf(seeker)} を起き上がらせました");
             }
         }
 
@@ -302,24 +390,23 @@ namespace HideAndSeek
             {
                 return;
             }
-            PlayerAvatar seeker = Seeker;
-            PlayerAvatar caught = Disguise.FixedTick(seeker, Phase == Phase.Seeking);
-            if (caught)
+            PlayerAvatar caught = Disguise.FixedTick(Seekers, Phase == Phase.Seeking, out PlayerAvatar by);
+            if (!caught || !by)
             {
-                if (Plugin.GrabKills.Value)
-                {
-                    Plugin.Log.LogInfo($"{Net.NameOf(seeker)} が {Net.NameOf(caught)} を捕まえました");
-                    Disguise.Remove(Net.IdOf(caught));
-                    Net.Kill(caught);
-                    Net.Speak(seeker, $"{Net.NameOf(caught)}、みーつけた！");
-                }
-                else
-                {
-                    Plugin.Log.LogInfo($"{Net.NameOf(seeker)} が {Net.NameOf(caught)} の貴重品をつかんだので、転ばせます");
-                    Net.Tumble(caught, Plugin.GrabTumbleSeconds.Value);
-                    Net.Speak(seeker, $"{Net.NameOf(caught)}、みーつけた！");
-                }
+                return;
             }
+            if (Plugin.GrabKills.Value)
+            {
+                Plugin.Log.LogInfo($"{Net.NameOf(by)} が {Net.NameOf(caught)} を捕まえました");
+                Disguise.Remove(Net.IdOf(caught));
+                Net.Kill(caught);
+            }
+            else
+            {
+                Plugin.Log.LogInfo($"{Net.NameOf(by)} が {Net.NameOf(caught)} の貴重品をつかんだので、転ばせます");
+                Net.Tumble(caught, Plugin.GrabTumbleSeconds.Value);
+            }
+            Net.Speak(by, $"{Net.NameOf(caught)}、みーつけた！");
         }
 
         /// <summary>レベルの始まり: 逃げる人を鬼の画面から隠し、トラックから離れた場所へ飛ばし、貴重品の見た目を出す。</summary>
@@ -332,6 +419,7 @@ namespace HideAndSeek
             Hiders.Clear();
             InExtractionSince.Clear();
             RehideAt.Clear();
+            NeedsHide.Clear();
             Valuables.Reset();
             yield return new WaitForSeconds(1f);
             if (!Valid())
@@ -339,39 +427,64 @@ namespace HideAndSeek
                 yield break;
             }
             var players = SemiFunc.PlayerGetAll().Where(p => p).ToList();
-            PlayerAvatar seeker = Seeker;
-            if (!seeker || seeker.isDisabled)
+            var alive = players.Where(Net.Alive).ToList();
+            if (alive.Count == 0)
             {
-                var alive = players.Where(Net.Alive).ToList();
-                if (alive.Count == 0)
-                {
-                    Phase = Phase.Seeking;
-                    yield break;
-                }
-                seeker = alive[UnityEngine.Random.Range(0, alive.Count)];
-                SeekerId = Net.IdOf(seeker);
-                Plugin.Log.LogInfo($"決めていた鬼がいないので、{Net.NameOf(seeker)} を鬼にします");
+                Phase = Phase.Seeking;
+                yield break;
             }
-            SeekerCount[SeekerId] = (SeekerCount.TryGetValue(SeekerId, out int n) ? n : 0) + 1;
-            NameOfId(SeekerId);
-            var hiders = players.Where(p => p != seeker && Net.Alive(p)).ToList();
-            HiderAvatars.Clear();
+            var seekers = SeekerIds.Select(Net.Find).Where(Net.Alive).Distinct().ToList();
+            // 決めていた鬼が抜けて足りなければ足す。逃げる人が残らないほど多ければ減らす(2 人以上いるとき)
+            int wanted = WantedSeekers(alive.Count);
+            var candidates = alive.Where(p => !seekers.Contains(p)).ToList();
+            while (seekers.Count < wanted && candidates.Count > 0)
+            {
+                int fewest = candidates.Min(p => SeekerCount.TryGetValue(Net.IdOf(p), out int c) ? c : 0);
+                var best = candidates.Where(p => (SeekerCount.TryGetValue(Net.IdOf(p), out int c) ? c : 0) == fewest).ToList();
+                PlayerAvatar pick = best[UnityEngine.Random.Range(0, best.Count)];
+                seekers.Add(pick);
+                candidates.Remove(pick);
+                Plugin.Log.LogInfo($"鬼が足りないので、{Net.NameOf(pick)} を鬼にします");
+            }
+            while (alive.Count >= 2 && seekers.Count >= alive.Count)
+            {
+                seekers.RemoveAt(seekers.Count - 1);
+            }
+            SeekerIds.Clear();
+            SeekerIds.AddRange(seekers.Select(Net.IdOf));
+            foreach (string id in SeekerIds)
+            {
+                SeekerCount[id] = (SeekerCount.TryGetValue(id, out int n) ? n : 0) + 1;
+                NameOfId(id);
+            }
+            var hiders = alive.Where(p => !seekers.Contains(p)).ToList();
+            KnownAvatars.Clear();
+            JoinedAt.Clear();
             MustLeaveTruck.Clear();
+            foreach (PlayerAvatar player in players)
+            {
+                KnownAvatars.Add(player.GetInstanceID());
+            }
             foreach (PlayerAvatar hider in hiders)
             {
                 Hiders.Add(Net.IdOf(hider));
-                HiderAvatars[Net.IdOf(hider)] = hider.GetInstanceID();
                 NameOfId(Net.IdOf(hider));
             }
-            Plugin.Log.LogInfo($"隠れ鬼の始まり: 鬼 {Net.NameOf(seeker)}、逃げる人 {hiders.Count} 人");
-            Net.Speak(seeker, "鬼になった！");
+            Plugin.Log.LogInfo($"隠れ鬼の始まり: 鬼 {NamesOf(SeekerIds)}、逃げる人 {hiders.Count} 人");
+            foreach (PlayerAvatar seeker in seekers)
+            {
+                Net.Speak(seeker, "鬼になった！");
+            }
 
             // 1. 鬼の画面から隠す(鬼の画面では、トラックの中で倒れたように見える)
             if (Plugin.HideFromSeeker.Value)
             {
                 foreach (PlayerAvatar hider in hiders)
                 {
-                    Net.HideFrom(hider, seeker);
+                    foreach (PlayerAvatar seeker in seekers)
+                    {
+                        Net.HideFrom(hider, seeker);
+                    }
                 }
                 // 鬼の PC で体が消えきる(倒れる演出が終わる)まで待ってから飛ばす。消える前に飛ばすと、飛んでいくのが見える
                 yield return new WaitForSeconds(2.5f);
@@ -395,6 +508,7 @@ namespace HideAndSeek
             {
                 yield break;
             }
+            seekers = Seekers;
 
             // 3. 鬼にだけ見える貴重品の見た目
             if (Plugin.Disguise.Value)
@@ -403,33 +517,39 @@ namespace HideAndSeek
                 {
                     if (Net.Alive(hider))
                     {
-                        Disguise.Spawn(hider, seeker);
+                        Disguise.Spawn(hider, seekers);
                     }
                 }
             }
-            // 4. 鬼の強化・敵から見えない・持ち物、逃げる人の生存人数・麻酔銃
-            Enemies.SetSeekerUnseen(seeker);
+            // 4. 鬼の強化・敵から見えない・持ち物、逃げる人の体力・生存人数・麻酔銃
+            Enemies.SetSeekersUnseen(seekers);
             Enemies.HideSpawned();
-            Boosts.GrantSeeker(seeker);
+            foreach (PlayerAvatar seeker in seekers)
+            {
+                Boosts.GrantSeeker(seeker);
+            }
             foreach (PlayerAvatar hider in hiders)
             {
                 if (Net.Alive(hider))
                 {
+                    HiderHealth.Cap(hider);
                     Boosts.GrantHider(hider);
                 }
             }
-            Loadout.Start(seeker, hiders);
+            Loadout.Start(seekers, hiders);
 
             Phase = Time.time < lockUntil ? Phase.Hiding : Phase.Seeking;
             if (Phase == Phase.Seeking)
             {
-                Release(seeker);
+                Release(seekers);
             }
         }
 
         private static void KeepSeekerInTruck(PlayerAvatar seeker)
         {
-            if (Time.time >= lockUntil || !Net.Alive(seeker) || !seeker.RoomVolumeCheck || seeker.RoomVolumeCheck.inTruck || Time.time < nextLockTeleport)
+            string id = Net.IdOf(seeker);
+            if (Time.time >= lockUntil || !Net.Alive(seeker) || !seeker.RoomVolumeCheck || seeker.RoomVolumeCheck.inTruck ||
+                (NextLockTeleport.TryGetValue(id, out float next) && Time.time < next))
             {
                 return;
             }
@@ -438,41 +558,101 @@ namespace HideAndSeek
             {
                 return;
             }
-            nextLockTeleport = Time.time + Net.TeleportSeconds + 1f;
+            NextLockTeleport[id] = Time.time + Net.TeleportSeconds + 1f;
             Net.Teleport(seeker, truck.Value, seeker.transform.rotation);
-            if (Time.time >= nextLockSpeech)
+            if (!NextLockSpeech.TryGetValue(id, out float speech) || Time.time >= speech)
             {
-                nextLockSpeech = Time.time + 4f;
+                NextLockSpeech[id] = Time.time + 4f;
                 Net.Speak(seeker, $"あと {Mathf.CeilToInt(lockUntil - Time.time)} 秒、出られない！");
             }
         }
 
-        private static void Release(PlayerAvatar seeker)
+        private static void Release(List<PlayerAvatar> seekers)
         {
             Phase = Phase.Seeking;
             Plugin.Log.LogInfo("鬼がトラックから出られるようになりました");
-            Net.Speak(seeker, Plugin.SeekerReleaseLine.Value);
+            foreach (PlayerAvatar seeker in seekers)
+            {
+                Net.Speak(seeker, Plugin.SeekerReleaseLine.Value);
+            }
             foreach (string id in Hiders)
             {
                 PlayerAvatar hider = Net.Find(id);
                 if (Net.Alive(hider))
                 {
-                    Net.SpeakExcept(hider, Plugin.HiderReleaseLine.Value, seeker);
+                    Net.SpeakExcept(hider, Plugin.HiderReleaseLine.Value, seekers);
                 }
             }
         }
 
-        /// <summary>生き返った逃げる人(生き返りは全員の PC に届く)を、鬼の画面からまた隠す。</summary>
-        internal static void OnRevived(PlayerAvatar player)
+        /// <summary>
+        /// 逃げる人の復活を、鬼の PC には送らないか(Levels の Revive の前の処理から呼ぶ)。
+        /// 鬼の PC では倒れたままなので、見えないまま。鬼がホストのときは、ホストの PC で見た目を消し続けている(LocalHide)。
+        /// </summary>
+        internal static bool HideReviveFromSeekers(PlayerAvatar player) =>
+            Enabled && Plugin.HideFromSeeker.Value && IsHider(player) &&
+            (Phase == Phase.Setup || Phase == Phase.Hiding || Phase == Phase.Seeking);
+
+        /// <summary>倒れた人のインベントリの物を、落とさずに預かるか(Loadout から呼ぶ)。</summary>
+        internal static bool KeepsItemsOnDeath(PlayerAvatar player) =>
+            Enabled && Plugin.KeepItemsOnDeath.Value && (IsHider(player) || IsSeeker(player)) &&
+            (Phase == Phase.Setup || Phase == Phase.Hiding || Phase == Phase.Seeking);
+
+        /// <summary>
+        /// 生き返った人(ホストの PC)。1 秒後に預かった持ち物を戻す(逃げる人には、麻酔銃がなければまた配る)。
+        /// 逃げる人は、復活が鬼の PC に届いていない(見えないまま)なら、決めた秒数のあいだ貴重品の見た目も出さない(完全に見えない)。
+        /// 鬼の PC に復活が届いていたら(ほかの MOD など)、すぐまた隠す。
+        /// </summary>
+        internal static void OnRevived(PlayerAvatar player, bool hiddenFromSeekers)
         {
-            if (!Enabled || !IsHider(player) || (Phase != Phase.Hiding && Phase != Phase.Seeking && Phase != Phase.Setup))
+            if (!Enabled || (Phase != Phase.Hiding && Phase != Phase.Seeking && Phase != Phase.Setup))
             {
                 return;
             }
-            RehideAt[Net.IdOf(player)] = Time.time + 1.5f;
+            string id = Net.IdOf(player);
+            if (IsHider(player) || IsSeeker(player))
+            {
+                RestoreAt[id] = Time.time + 1f;
+            }
+            if (!IsHider(player))
+            {
+                return;
+            }
+            if (hiddenFromSeekers)
+            {
+                RehideAt[id] = Time.time + Mathf.Max(1f, Plugin.ReviveInvisibleSeconds.Value);
+                Plugin.Log.LogInfo($"{Net.NameOf(player)} が生き返りました(鬼には見えないまま。{Plugin.ReviveInvisibleSeconds.Value:0} 秒後に貴重品の見た目を出します)");
+            }
+            else
+            {
+                RehideAt[id] = Time.time + 1f;
+                NeedsHide.Add(id);
+            }
         }
 
-        private static void Rehide(PlayerAvatar seeker)
+        private static void RestoreItems()
+        {
+            if (RestoreAt.Count == 0)
+            {
+                return;
+            }
+            foreach (string id in RestoreAt.Where(kv => Time.time >= kv.Value).Select(kv => kv.Key).ToList())
+            {
+                RestoreAt.Remove(id);
+                PlayerAvatar player = Net.Find(id);
+                if (!Net.Alive(player))
+                {
+                    continue;
+                }
+                Loadout.RestoreStashed(player);
+                if (IsHider(player))
+                {
+                    Loadout.EnsureTranq(player);
+                }
+            }
+        }
+
+        private static void Rehide(List<PlayerAvatar> seekers)
         {
             if (RehideAt.Count == 0)
             {
@@ -481,25 +661,29 @@ namespace HideAndSeek
             foreach (string id in RehideAt.Where(kv => Time.time >= kv.Value).Select(kv => kv.Key).ToList())
             {
                 RehideAt.Remove(id);
+                bool hide = NeedsHide.Remove(id);
                 PlayerAvatar hider = Net.Find(id);
                 if (!Net.Alive(hider))
                 {
                     continue;
                 }
-                Plugin.Log.LogInfo($"{Net.NameOf(hider)} が生き返ったので、鬼の画面からまた隠します");
-                if (Plugin.HideFromSeeker.Value)
+                if (hide && Plugin.HideFromSeeker.Value)
                 {
-                    Net.HideFrom(hider, seeker);
+                    Plugin.Log.LogInfo($"{Net.NameOf(hider)} を鬼の画面からまた隠します");
+                    foreach (PlayerAvatar seeker in seekers)
+                    {
+                        Net.HideFrom(hider, seeker);
+                    }
                 }
                 if (Plugin.Disguise.Value)
                 {
-                    Disguise.Spawn(hider, seeker);
+                    Disguise.Spawn(hider, seekers);
                 }
             }
         }
 
         /// <summary>逃げる人が納品所に入ったら警告し、長くいたら倒す。</summary>
-        private static void ExtractionRule(PlayerAvatar seeker)
+        private static void ExtractionRule(List<PlayerAvatar> seekers)
         {
             float limit = Plugin.ExtractionSeconds.Value;
             if (limit <= 0f)
@@ -518,7 +702,7 @@ namespace HideAndSeek
                 if (!InExtractionSince.TryGetValue(id, out float since))
                 {
                     InExtractionSince[id] = Time.time;
-                    Net.SpeakExcept(hider, $"納品所は危険！ {Mathf.CeilToInt(limit)} 秒で倒れる！", seeker);
+                    Net.SpeakExcept(hider, $"納品所は危険！ {Mathf.CeilToInt(limit)} 秒で倒れる！", seekers);
                     continue;
                 }
                 if (Time.time - since >= limit)
@@ -531,15 +715,15 @@ namespace HideAndSeek
             }
         }
 
-        private static void CheckWin(PlayerAvatar seeker)
+        private static void CheckWin()
         {
             if (Hiders.Count == 0)
             {
                 return; // 1 人で遊んでいる(試しているとき)
             }
             var alive = Hiders.Select(Net.Find).Where(Net.Alive).ToList();
-            bool seekerDown = !Net.Alive(seeker);
-            if (alive.Count == 0 && seekerDown)
+            bool seekersDown = !SeekerIds.Select(Net.Find).Any(Net.Alive); // 倒れた鬼も抜けた鬼も数えない
+            if (alive.Count == 0 && seekersDown)
             {
                 Finish(null, "鬼も逃げる人も全員倒れた", "全員倒れた！ 引き分け！");
                 return;
@@ -557,9 +741,9 @@ namespace HideAndSeek
                 }
                 return;
             }
-            if (seekerDown)
+            if (seekersDown)
             {
-                Finish(true, "鬼が倒れた", "鬼が倒れた！ 逃げる人の勝ち！");
+                Finish(true, "鬼が倒れた", $"{SeekerSubject}倒れた！ 逃げる人の勝ち！");
                 return;
             }
             if (MustLeaveTruck.Count > 0)
@@ -594,12 +778,12 @@ namespace HideAndSeek
             }
             Phase = Phase.Over;
             RoundHidersWon = hidersWin;
-            PlayerAvatar seeker = Seeker;
+            List<PlayerAvatar> seekers = Seekers;
             int alive = Hiders.Select(Net.Find).Count(Net.Alive);
             LastResult = hidersWin == true
-                    ? (!seeker ? $"逃げる人の勝ち(鬼が抜けた。{alive} 人生き残り)"
-                        : Net.Alive(seeker) ? $"逃げる人の勝ち({alive} 人逃げ切り)" : $"逃げる人の勝ち(鬼が倒れた。{alive} 人生き残り)")
-                : hidersWin == false ? $"鬼({NameOfId(SeekerId)})の勝ち"
+                    ? (seekers.Count == 0 ? $"逃げる人の勝ち(鬼が抜けた。{alive} 人生き残り)"
+                        : seekers.Any(Net.Alive) ? $"逃げる人の勝ち({alive} 人逃げ切り)" : $"逃げる人の勝ち(鬼が倒れた。{alive} 人生き残り)")
+                : hidersWin == false ? $"鬼({NamesOf(SeekerIds)})の勝ち"
                 : reason.Contains("全員倒れた") ? "引き分け(全員倒れた)" : $"中止({reason})";
             Plugin.Log.LogInfo($"勝負あり: {LastResult}({reason})");
             RevealAll();
@@ -624,18 +808,20 @@ namespace HideAndSeek
         /// <summary>鬼の画面に、生きている逃げる人を全員見せる。</summary>
         private static void RevealAll()
         {
-            PlayerAvatar seeker = Seeker;
             LocalHide.Clear();
-            if (!seeker || !Plugin.HideFromSeeker.Value)
+            if (!Plugin.HideFromSeeker.Value)
             {
                 return;
             }
-            foreach (string id in Hiders)
+            foreach (PlayerAvatar seeker in Seekers)
             {
-                PlayerAvatar hider = Net.Find(id);
-                if (Net.Alive(hider))
+                foreach (string id in Hiders)
                 {
-                    Net.ShowTo(hider, seeker);
+                    PlayerAvatar hider = Net.Find(id);
+                    if (Net.Alive(hider))
+                    {
+                        Net.ShowTo(hider, seeker);
+                    }
                 }
             }
         }
@@ -644,7 +830,7 @@ namespace HideAndSeek
         internal static void Cleanup(bool destroyDisguises)
         {
             round++;
-            // 一時的なアップグレードを戻し、出した持ち物を一覧から消す(ゲームが記録を保存する前に)
+            // 一時的なアップグレード・体力を戻し、出した持ち物を一覧から消す(ゲームが記録を保存する前に)
             try
             {
                 Boosts.RevokeAll();
@@ -655,7 +841,15 @@ namespace HideAndSeek
             }
             try
             {
-                Loadout.Cleanup();
+                HiderHealth.RestoreAll();
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError($"体力を戻せませんでした: {e}");
+            }
+            try
+            {
+                Loadout.Cleanup(destroyDisguises); // やめただけ(レベルは続く)なら、預かった物をトラックに戻す
             }
             catch (Exception e)
             {
@@ -663,14 +857,19 @@ namespace HideAndSeek
             }
             Enemies.Cleanup();
             Penalty.Reset();
-            seekerTumbleSince = -1f;
+            SeekerTumbleSince.Clear();
+            NextLockTeleport.Clear();
+            NextLockSpeech.Clear();
             LocalHide.Clear();
             Disguise.Clear(destroyDisguises);
             Hiders.Clear();
-            HiderAvatars.Clear();
+            KnownAvatars.Clear();
+            JoinedAt.Clear();
             MustLeaveTruck.Clear();
             InExtractionSince.Clear();
             RehideAt.Clear();
+            RestoreAt.Clear();
+            NeedsHide.Clear();
             setupFor = null;
         }
 
@@ -695,7 +894,8 @@ namespace HideAndSeek
             {
                 return;
             }
-            if (string.IsNullOrEmpty(NextSeekerId) || Net.Find(NextSeekerId))
+            var missing = NextSeekerIds.Where(id => !Net.Find(id)).ToList();
+            if (missing.Count == 0)
             {
                 nextSeekerMissingSince = -1f;
                 return;
@@ -710,34 +910,87 @@ namespace HideAndSeek
                 return;
             }
             nextSeekerMissingSince = -1f;
-            string left = NameOfId(NextSeekerId);
-            PickNextSeeker();
+            string left = NamesOf(missing);
+            PickNextSeekers(true);
             Plugin.Log.LogInfo($"次の鬼 {left} が抜けたので、選び直しました");
-            Net.Speak(SemiFunc.PlayerAvatarLocal(), $"{left} が抜けたので、鬼を選び直し！ 次の鬼は {NameOfId(NextSeekerId)}！");
+            Net.Speak(SemiFunc.PlayerAvatarLocal(), $"{left} が抜けたので、鬼を選び直し！ 次の鬼は {NamesOf(NextSeekerIds)}！");
         }
 
         /// <summary>
-        /// 逃げる人が部屋から抜けて入り直した(途中参加の MOD)ら、新しいキャラを鬼の画面からまた隠し、貴重品の見た目を出し直す。
+        /// レベルの途中で入ってきた(入り直した)キャラを見つける(途中参加の MOD)。新しく入った PC には、それまでに送った「倒れた」や
+        /// 「この物を消す」が届いていないので、3 秒後(キャラが出そろってから)に送り直す(HandleJoins)。
         /// 抜けている間は、倒れた人と同じく「残っていない」と数える(CheckWin)。
         /// </summary>
-        private static void WatchRejoin()
+        private static void WatchJoins()
         {
-            foreach (string id in Hiders)
+            foreach (PlayerAvatar player in SemiFunc.PlayerGetAll())
             {
+                if (!player || !KnownAvatars.Add(player.GetInstanceID()))
+                {
+                    continue;
+                }
+                string id = Net.IdOf(player);
+                JoinedAt[id] = Time.time + 3f;
+                if (IsHider(player))
+                {
+                    MustLeaveTruck.Add(id);
+                }
+                Plugin.Log.LogInfo($"{Net.NameOf(player)} が入ってきました({(IsSeeker(player) ? "鬼" : IsHider(player) ? "逃げる人" : "途中参加")})");
+            }
+        }
+
+        private static void HandleJoins(List<PlayerAvatar> seekers)
+        {
+            if (JoinedAt.Count == 0)
+            {
+                return;
+            }
+            foreach (string id in JoinedAt.Where(kv => Time.time >= kv.Value).Select(kv => kv.Key).ToList())
+            {
+                JoinedAt.Remove(id);
                 PlayerAvatar player = Net.Find(id);
                 if (!player)
                 {
                     continue;
                 }
-                int avatar = player.GetInstanceID();
-                if (HiderAvatars.TryGetValue(id, out int known) && known == avatar)
+                if (IsSeeker(player))
+                {
+                    // 入り直した鬼の PC: 逃げる人を隠し直す(貴重品の見た目は、部屋の記録から鬼の PC にも出てくる)
+                    if (Plugin.HideFromSeeker.Value)
+                    {
+                        foreach (string hiderId in Hiders)
+                        {
+                            PlayerAvatar hider = Net.Find(hiderId);
+                            if (Net.Alive(hider))
+                            {
+                                Net.HideFrom(hider, player);
+                            }
+                        }
+                    }
+                    Plugin.Log.LogInfo($"入り直した鬼 {Net.NameOf(player)} の画面から、逃げる人をまた隠しました");
+                    continue;
+                }
+                // 鬼ではない人の PC: 部屋の記録から出てきた貴重品の見た目を消す(自分の見た目にぶつからないように)
+                Disguise.DestroyOnPlayer(player);
+                if (!IsHider(player) || !Net.Alive(player))
                 {
                     continue;
                 }
-                HiderAvatars[id] = avatar;
-                MustLeaveTruck.Add(id);
-                Plugin.Log.LogInfo($"{Net.NameOf(player)} が入り直したので、鬼の画面からまた隠します");
-                RehideAt[id] = Time.time + 3f; // キャラが出そろうのを待つ
+                Plugin.Log.LogInfo($"入り直した {Net.NameOf(player)} を、鬼の画面からまた隠します");
+                if (Plugin.HideFromSeeker.Value)
+                {
+                    foreach (PlayerAvatar seeker in seekers)
+                    {
+                        Net.HideFrom(player, seeker);
+                    }
+                }
+                HiderHealth.Cap(player); // 入り直した人は、最大体力がもとに戻っている
+                Loadout.EnsureTranq(player);
+                if (Plugin.Disguise.Value)
+                {
+                    Disguise.Remove(id); // 抜けたときに消えているはずだが、残っていれば出し直す
+                    Disguise.Spawn(player, seekers);
+                }
             }
         }
 
@@ -747,7 +1000,7 @@ namespace HideAndSeek
             // 行が折り返すと小さい文字になるので、1 行を短くする
             var lines = new List<string>
             {
-                $"【隠れ鬼】 次の鬼: <color=#FF6060>{Escape(NameOfId(NextSeekerId))}</color>",
+                $"【隠れ鬼】 次の鬼: <color=#FF6060>{Escape(NamesOf(NextSeekerIds))}</color>",
             };
             if (!string.IsNullOrEmpty(LastResult))
             {
@@ -755,15 +1008,20 @@ namespace HideAndSeek
             }
             lines.Add($"・鬼は最初の {Mathf.RoundToInt(Plugin.SeekerLockSeconds.Value)} 秒トラックから出られない" +
                       (Plugin.SeekerUnseen.Value ? "。敵に見つからない" : ""));
+            string health = Plugin.HiderMaxHealth.Value > 0 ? $"逃げる人は体力 {Plugin.HiderMaxHealth.Value}。" : "";
             if (Plugin.HideFromSeeker.Value && Plugin.Disguise.Value)
             {
-                lines.Add(Plugin.DisguiseSwapSeconds.Value > 0f ? "・逃げる人は鬼には貴重品に見える(ときどき変わる)" : "・逃げる人は鬼には貴重品に見える");
+                lines.Add($"・{health}鬼には貴重品に見える" + (Plugin.DisguiseSwapSeconds.Value > 0f ? "(ときどき変わる)" : ""));
                 string caught = Plugin.GrabKills.Value ? "逃げる人は倒れる" : "逃げる人は転ぶ";
                 lines.Add(Plugin.PunishValuables.Value ? $"・鬼がつかむと{caught}。本物の貴重品なら鬼が吹っ飛ぶ" : $"・鬼がつかむと{caught}");
             }
             else if (Plugin.HideFromSeeker.Value)
             {
-                lines.Add("・逃げる人は、鬼には見えない");
+                lines.Add($"・{health}鬼には見えない");
+            }
+            else if (health.Length > 0)
+            {
+                lines.Add("・" + health.TrimEnd('。'));
             }
             var haul = new List<string>();
             if (Plugin.ExtractionSeconds.Value > 0f)
@@ -780,7 +1038,8 @@ namespace HideAndSeek
             {
                 lines.Add("・" + string.Join("。", haul));
             }
-            lines.Add("・逃げる人の勝ち: 最後の納品のあとトラックに戻る / 鬼を倒す");
+            bool many = NextSeekerIds.Count > 1;
+            lines.Add(many ? "・逃げる人の勝ち: 最後の納品のあとトラックに戻る / 鬼を全員倒す" : "・逃げる人の勝ち: 最後の納品のあとトラックに戻る / 鬼を倒す");
             lines.Add("・鬼の勝ち: 逃げる人が全滅");
             if (Plugin.EnemyMode.Value)
             {

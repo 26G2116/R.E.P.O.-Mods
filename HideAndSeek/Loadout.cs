@@ -49,7 +49,7 @@ namespace HideAndSeek
         private static readonly List<Tracked> Items = new List<Tracked>();
         private static readonly HashSet<string> AddedNames = new HashSet<string>();
         private static readonly Dictionary<int, float> BatteryCarry = new Dictionary<int, float>();
-        private static float nextGrenade;
+        private static readonly Dictionary<string, float> NextGrenade = new Dictionary<string, float>();
         private static float nextSecond;
         private static float nextTranq;
 
@@ -59,16 +59,20 @@ namespace HideAndSeek
         internal static bool IsSeekerItem(PhysGrabObject obj) => obj && Items.Any(t => t.Kind != Kind.Tranq && t.Go == obj.gameObject);
 
         /// <summary>レベルの始まり(ホスト)。</summary>
-        internal static void Start(PlayerAvatar seeker, List<PlayerAvatar> hiders)
+        internal static void Start(List<PlayerAvatar> seekers, List<PlayerAvatar> hiders)
         {
             float now = Time.time;
-            nextGrenade = now + 1f;
+            NextGrenade.Clear();
             nextSecond = now + 1f;
             nextTranq = now + Mathf.Max(1f, Plugin.TranqSecondsPerPercent.Value);
-            if (seeker && Plugin.SeekerWeapons.Value)
+            foreach (PlayerAvatar seeker in seekers)
             {
-                Give(seeker, Kind.Gun, 0, -1);
-                Give(seeker, Kind.Blaster, 1, -1);
+                NextGrenade[Net.IdOf(seeker)] = now + 1f;
+                if (seeker && Plugin.SeekerWeapons.Value)
+                {
+                    Give(seeker, Kind.Gun, 0, -1);
+                    Give(seeker, Kind.Blaster, 1, -1);
+                }
             }
             if (Plugin.HiderTranq.Value)
             {
@@ -83,33 +87,43 @@ namespace HideAndSeek
         }
 
         /// <summary>毎フレーム(ホスト、隠れ鬼の最中)。</summary>
-        internal static void Tick(PlayerAvatar seeker)
+        internal static void Tick(List<PlayerAvatar> seekers)
         {
             float now = Time.time;
             foreach (Tracked t in Items.ToList())
             {
                 try
                 {
-                    Step(t, seeker, now);
+                    Step(t, now);
                 }
                 catch (Exception e)
                 {
                     Plugin.Log.LogDebug($"持ち物の処理でエラー: {e.Message}");
                 }
             }
-            if (seeker && Net.Alive(seeker) && Plugin.GrenadeSeconds.Value > 0f && now >= nextGrenade)
+            foreach (PlayerAvatar seeker in seekers)
             {
-                nextGrenade = now + Plugin.GrenadeSeconds.Value;
-                if (SlotFree(seeker, 2))
+                string id = Net.IdOf(seeker);
+                // 預かった物を戻している途中(生き返った直後)は、もとのグレネードが 3 番に戻るのを待つ
+                if (Net.Alive(seeker) && Plugin.GrenadeSeconds.Value > 0f && (!NextGrenade.TryGetValue(id, out float next) || now >= next) &&
+                    !Stash.Any(s => s.OwnerId == id))
                 {
-                    Give(seeker, Kind.Grenade, 2, -1);
+                    NextGrenade[id] = now + Plugin.GrenadeSeconds.Value;
+                    if (SlotFree(seeker, 2))
+                    {
+                        Give(seeker, Kind.Grenade, 2, -1);
+                    }
                 }
             }
             if (now >= nextSecond)
             {
                 nextSecond = now + 1f;
-                ChargeSeekerItems(seeker);
+                foreach (PlayerAvatar seeker in seekers)
+                {
+                    ChargeSeekerItems(seeker);
+                }
             }
+            TickStash(now);
             if (Plugin.TranqSecondsPerPercent.Value > 0f && now >= nextTranq)
             {
                 nextTranq = now + Plugin.TranqSecondsPerPercent.Value;
@@ -123,7 +137,7 @@ namespace HideAndSeek
             }
         }
 
-        private static void Step(Tracked t, PlayerAvatar seeker, float now)
+        private static void Step(Tracked t, float now)
         {
             PlayerAvatar owner = SemiFunc.PlayerAvatarGetFromSteamID(t.OwnerId);
             bool returns = t.Kind == Kind.Gun || t.Kind == Kind.Blaster;
@@ -131,7 +145,7 @@ namespace HideAndSeek
             {
                 // 壊れた・使い切った
                 Items.Remove(t);
-                if (returns && owner && t.OwnerId == Net.IdOf(seeker) && Net.Alive(owner))
+                if (returns && owner && Net.Alive(owner))
                 {
                     Plugin.Log.LogInfo($"{Name(t.Kind)} が壊れたので、鬼のインベントリに出し直します");
                     Give(owner, t.Kind, t.Slot, t.LastBattery);
@@ -165,13 +179,13 @@ namespace HideAndSeek
                 Settle(t, owner, now);
                 return;
             }
-            // 鬼の武器: 逃げる人に取られたら、消して鬼のインベントリに出し直す
-            if (returns && seeker && t.OwnerId == Net.IdOf(seeker) && TakenByOther(t, seeker))
+            // 鬼の武器: ほかの人(逃げる人・ほかの鬼)に取られたら、消して持ち主の鬼のインベントリに出し直す
+            if (returns && owner && TakenByOther(t, owner))
             {
-                Plugin.Log.LogInfo($"{Name(t.Kind)} を逃げる人が取ったので、鬼のインベントリに戻します");
+                Plugin.Log.LogInfo($"{Name(t.Kind)} をほかの人が取ったので、{Net.NameOf(owner)} のインベントリに戻します");
                 Items.Remove(t);
                 Destroy(t.Go);
-                Give(seeker, t.Kind, t.Slot, t.LastBattery);
+                Give(owner, t.Kind, t.Slot, t.LastBattery);
             }
         }
 
@@ -445,6 +459,195 @@ namespace HideAndSeek
             battery.SetBatteryLife(Mathf.Min(100, Mathf.FloorToInt(battery.batteryLife + 0.001f) + amount));
         }
 
+        // ---------------------------------------------------------------- 倒れた人の持ち物
+
+        /// <summary>
+        /// 倒れた人のインベントリの物(本人の PC が「全部落とす」と送り、ホストが倒れた場所に落とす: ItemEquippable.RPC_CompleteUnequip)を、
+        /// 落とす代わりに誰にも見えない保管場所(トラックのずっと上)へ送り、生き返ったらインベントリに戻す。
+        /// 倒れた場所に物が散らばらない(鬼に居場所が分からない・拾われない)。
+        /// </summary>
+        private sealed class Stashed
+        {
+            public ItemEquippable Equip;
+            public PhysGrabObject Obj;
+            public string OwnerId;
+            public int Slot;
+            public Vector3 Position;
+            public float RequestedAt = -1f; // インベントリに戻す合図を送った時刻
+            public int RequestedSlot = -1;
+        }
+
+        private static readonly List<Stashed> Stash = new List<Stashed>();
+        private static int stashCount;
+
+        private static Vector3 StashPosition(int index)
+        {
+            Vector3 truck = Spots.TruckPosition() ?? Vector3.zero;
+            return truck + new Vector3((index % 10) * 1.5f, 400f, (index / 10 % 10) * 1.5f);
+        }
+
+        /// <summary>倒れた人の物を保管する(落とす位置を変える)。保管したら true。</summary>
+        private static bool StashDropped(ItemEquippable equip, PlayerAvatar owner, out Vector3 position)
+        {
+            position = default;
+            var obj = equip ? equip.GetComponent<PhysGrabObject>() : null;
+            if (!obj || !owner)
+            {
+                return false;
+            }
+            position = StashPosition(stashCount++);
+            Stash.RemoveAll(s => s.Equip == equip);
+            Stash.Add(new Stashed { Equip = equip, Obj = obj, OwnerId = Net.IdOf(owner), Slot = equip.inventorySpotIndex, Position = position });
+            Plugin.Log.LogInfo($"{Net.NameOf(owner)} が倒れたので、持ち物 {obj.name.Replace("(Clone)", "").Trim()}(インベントリ {equip.inventorySpotIndex + 1} 番)を預かります");
+            return true;
+        }
+
+        /// <summary>保管している物を、見えない場所で止めておく。戻す合図を送った物は、入ったか見る(入らなければトラックに置く)。</summary>
+        private static void TickStash(float now)
+        {
+            for (int i = Stash.Count - 1; i >= 0; i--)
+            {
+                Stashed s = Stash[i];
+                try
+                {
+                    if (!s.Equip || !s.Obj)
+                    {
+                        Stash.RemoveAt(i);
+                        continue;
+                    }
+                    if (s.RequestedAt >= 0f)
+                    {
+                        if (s.Equip.IsEquipped())
+                        {
+                            Stash.RemoveAt(i);
+                            continue;
+                        }
+                        if (now - s.RequestedAt >= 2.5f)
+                        {
+                            Stash.RemoveAt(i);
+                            s.Obj.Teleport(Staging(), Quaternion.identity);
+                            Plugin.Log.LogWarning($"預かった {s.Obj.name.Replace("(Clone)", "").Trim()} をインベントリに戻せなかったので、トラックに置きました");
+                        }
+                        continue;
+                    }
+                    if (s.Equip.IsEquipped() || s.Obj.playerGrabbing.Count > 0)
+                    {
+                        Stash.RemoveAt(i); // だれかが取った(ふつうは届かない場所)
+                        continue;
+                    }
+                    s.Obj.OverrideKinematic(0.5f);
+                    s.Obj.OverrideIndestructible(0.5f);
+                    s.Obj.OverrideZeroGravity(0.5f);
+                    if (s.Obj.rb && (s.Obj.rb.position - s.Position).sqrMagnitude > 1f)
+                    {
+                        s.Obj.Teleport(s.Position, Quaternion.identity);
+                    }
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogDebug($"預かった持ち物の処理でエラー: {e.Message}");
+                }
+            }
+        }
+
+        /// <summary>生き返った人に、預かった物をインベントリへ戻す(もとの枠が空いていなければ、空いている枠。なければトラックに置く)。</summary>
+        internal static void RestoreStashed(PlayerAvatar player)
+        {
+            if (!Net.Alive(player))
+            {
+                return;
+            }
+            string id = Net.IdOf(player);
+            float now = Time.time;
+            int count = Inventory.instance ? Inventory.instance.GetAllSpots().Count : 3;
+            bool Free(int slot) => SlotFree(player, slot) && !Stash.Any(o => o.OwnerId == id && o.RequestedAt >= 0f && o.RequestedSlot == slot);
+            foreach (Stashed s in Stash.Where(s => s.OwnerId == id && s.RequestedAt < 0f && s.Equip && s.Obj).ToList())
+            {
+                int slot = s.Slot >= 0 && Free(s.Slot) ? s.Slot : Enumerable.Range(0, count).Where(Free).DefaultIfEmpty(-1).First();
+                if (slot < 0)
+                {
+                    Stash.Remove(s);
+                    s.Obj.Teleport(Staging(), Quaternion.identity);
+                    Plugin.Log.LogInfo($"{Net.NameOf(player)} のインベントリが空いていないので、預かった物をトラックに置きました");
+                    continue;
+                }
+                s.RequestedSlot = slot;
+                s.RequestedAt = now;
+                s.Equip.RequestEquip(slot, OwnerKey(player));
+                Plugin.Log.LogInfo($"{Net.NameOf(player)} に預かった {s.Obj.name.Replace("(Clone)", "").Trim()} を戻します(インベントリ {slot + 1} 番)");
+            }
+        }
+
+        /// <summary>逃げる人が麻酔銃を持っていなければ(インベントリにも、預かった物にもない)、また配る。</summary>
+        internal static void EnsureTranq(PlayerAvatar hider)
+        {
+            if (!Plugin.HiderTranq.Value || !Net.Alive(hider))
+            {
+                return;
+            }
+            string id = Net.IdOf(hider);
+            int key = OwnerKey(hider);
+            bool has = Items.Any(t => t.Kind == Kind.Tranq && t.OwnerId == id && t.Go && !t.Settled) ||
+                       Stash.Any(s => s.OwnerId == id && s.Equip && s.Equip.GetComponent<ItemGunTranq>());
+            if (!has)
+            {
+                foreach (ItemGunTranq tranq in UnityEngine.Object.FindObjectsByType<ItemGunTranq>(FindObjectsSortMode.None))
+                {
+                    ItemEquippable equip = tranq ? tranq.GetComponent<ItemEquippable>() : null;
+                    if (equip && equip.IsEquipped() && equip.ownerPlayerId == key)
+                    {
+                        has = true;
+                        break;
+                    }
+                }
+            }
+            if (has)
+            {
+                return;
+            }
+            Plugin.Log.LogInfo($"{Net.NameOf(hider)} は麻酔銃を持っていないので、また配ります");
+            Give(hider, Kind.Tranq, -1, Plugin.TranqStartBattery.Value);
+        }
+
+        [HarmonyPatch(typeof(ItemEquippable), "RPC_CompleteUnequip")]
+        private static class DropPatch
+        {
+            private static void Prefix(ItemEquippable __instance, int physGrabberPhotonViewID, ref Vector3 teleportPos, bool isForceUnequip)
+            {
+                if (!isForceUnequip || !SemiFunc.IsMasterClientOrSingleplayer())
+                {
+                    return;
+                }
+                try
+                {
+                    PhysGrabber grabber;
+                    if (SemiFunc.IsMultiplayer())
+                    {
+                        PhotonView view = PhotonView.Find(physGrabberPhotonViewID);
+                        grabber = view ? view.GetComponent<PhysGrabber>() : null;
+                    }
+                    else
+                    {
+                        grabber = PhysGrabber.instance;
+                    }
+                    PlayerAvatar owner = grabber ? grabber.playerAvatar : null;
+                    // 倒れたときだけ(ゲームが「全部落とす」のは倒れたときだけ)
+                    if (!owner || !(owner.deadSet || owner.isDisabled) || !Game.KeepsItemsOnDeath(owner))
+                    {
+                        return;
+                    }
+                    if (StashDropped(__instance, owner, out Vector3 position))
+                    {
+                        teleportPos = position;
+                    }
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogDebug($"倒れた人の持ち物を預かれませんでした: {e.Message}");
+                }
+            }
+        }
+
         // ---------------------------------------------------------------- 片づけ
 
         private static void Destroy(GameObject go)
@@ -474,8 +677,30 @@ namespace HideAndSeek
         /// レベルを離れるとき・やめるとき(ホスト): 出した物をゲームの持ち物の一覧と、インベントリの記録と、電池の記録から消す。
         /// (物そのものはレベルと一緒に消える。隠れ鬼をやめただけなら、このレベルの間は残る)
         /// </summary>
-        internal static void Cleanup()
+        internal static void Cleanup(bool returnStash = false)
         {
+            if (returnStash)
+            {
+                // やめただけでレベルは続く: 預かった物をトラックに置く(生き返っても戻せなくなるため)
+                foreach (Stashed s in Stash)
+                {
+                    if (s.Obj && !(s.Equip && s.Equip.IsEquipped()))
+                    {
+                        try
+                        {
+                            s.Obj.Teleport(Staging(), Quaternion.identity);
+                        }
+                        catch (Exception e)
+                        {
+                            Plugin.Log.LogDebug($"預かった物をトラックに置けませんでした: {e.Message}");
+                        }
+                    }
+                }
+                if (Stash.Count > 0)
+                {
+                    Plugin.Log.LogInfo($"預かっていた持ち物 {Stash.Count} 個を、トラックに置きました");
+                }
+            }
             var stats = StatsManager.instance;
             if (stats && AddedNames.Count > 0)
             {
@@ -505,6 +730,7 @@ namespace HideAndSeek
             Items.Clear();
             AddedNames.Clear();
             BatteryCarry.Clear();
+            Stash.Clear(); // 預かった物はレベルと一緒に消える(買った物は、次のレベルでトラックに出る)
         }
 
         private static void ClearRecords(StatsManager stats, Dictionary<string, int> spots, int spot, HashSet<int> hashes)

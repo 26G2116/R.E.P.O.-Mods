@@ -24,7 +24,7 @@ namespace HideAndSeek
         }
 
         /// <summary>
-        /// 部屋にいる人数から、逃げる人の数(鬼の 1 人を除く)。
+        /// 部屋にいる人数から、逃げる人の数(鬼を除く)。
         /// レベルの読み込み直後は、まだ全員のキャラが出ていないことがあるので、部屋(Photon)の人数で数える。
         /// </summary>
         internal static int HidersNow()
@@ -32,7 +32,7 @@ namespace HideAndSeek
             int players = SemiFunc.IsMultiplayer() && PhotonNetwork.CurrentRoom != null
                 ? PhotonNetwork.CurrentRoom.PlayerCount
                 : SemiFunc.PlayerGetAll().Count(p => p);
-            return Mathf.Max(0, players - 1);
+            return Mathf.Max(0, players - Game.ExpectedSeekers(players));
         }
 
         [HarmonyPatch(typeof(RoundDirector), "StartRoundLogic")]

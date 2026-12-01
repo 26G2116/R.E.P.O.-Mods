@@ -61,10 +61,10 @@ namespace HideAndSeek
         }
 
         /// <summary>逃げる人の足元に、鬼にだけ見える貴重品を出す(ホスト)。avoid は、できれば使わない貴重品(変えるときの前の見た目)。</summary>
-        internal static void Spawn(PlayerAvatar hider, PlayerAvatar seeker, PrefabRef chosen = null)
+        internal static void Spawn(PlayerAvatar hider, List<PlayerAvatar> seekers, PrefabRef chosen = null)
         {
             string id = Net.IdOf(hider);
-            if (id == null || !seeker || Has(id))
+            if (id == null || seekers == null || seekers.Count == 0 || Has(id))
             {
                 return;
             }
@@ -98,8 +98,8 @@ namespace HideAndSeek
                 }
                 // PhysGrabObject.photonView は Start で入るので、出した直後は PhotonView を直接使う
                 // (0.2.1 まではここが空で、ほかの人の PC から消す合図が送られていなかった)
-                Net.DestroyOnOthers(go.GetComponent<PhotonView>(), seeker);
-                if (!seeker.isLocal)
+                Net.DestroyOnOthers(go.GetComponent<PhotonView>(), seekers);
+                if (!seekers.Any(s => s && s.isLocal))
                 {
                     HideOnHost(go);
                 }
@@ -125,6 +125,31 @@ namespace HideAndSeek
             catch (Exception e)
             {
                 Plugin.Log.LogWarning($"{Net.NameOf(hider)} の貴重品の見た目を出せませんでした: {e.Message}");
+            }
+        }
+
+        /// <summary>途中で入ってきた人(鬼ではない)の PC から、今ある見た目をすべて消す(部屋の記録から出てきてしまうため)。</summary>
+        internal static void DestroyOnPlayer(PlayerAvatar player)
+        {
+            if (!SemiFunc.IsMultiplayer() || !player || player.isLocal || !player.photonView || player.photonView.Owner == null)
+            {
+                return;
+            }
+            foreach (Entry entry in Entries.Values)
+            {
+                PhotonView view = entry.Obj ? entry.Obj.GetComponent<PhotonView>() : null;
+                if (!view)
+                {
+                    continue;
+                }
+                try
+                {
+                    view.RPC("DestroyPhysGrabObjectRPC", player.photonView.Owner);
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogDebug($"見た目を {Net.NameOf(player)} の PC から消せませんでした: {e.Message}");
+                }
             }
         }
 
@@ -155,8 +180,10 @@ namespace HideAndSeek
         /// 物理の更新ごと(ホスト): 見た目を逃げる人の足元へ動かす。鬼が見た目をつかみ続けたら、その人を返す(canCatch のとき)。
         /// 逃げる人が生きているのに見た目がゲームに消された(納品所で納品されたなど)ら、少し待って出し直す。
         /// </summary>
-        internal static PlayerAvatar FixedTick(PlayerAvatar seeker, bool canCatch)
+        internal static PlayerAvatar FixedTick(List<PlayerAvatar> seekers, bool canCatch, out PlayerAvatar caughtBy)
         {
+            caughtBy = null;
+            bool anySeeker = seekers.Count > 0;
             PlayerAvatar caught = null;
             List<string> gone = null;
             List<PlayerAvatar> respawn = null;
@@ -176,7 +203,7 @@ namespace HideAndSeek
                         entry.RespawnAt = Time.time + 2f;
                         Plugin.Log.LogInfo($"{Net.NameOf(hider)} の見た目がゲームに消されたので、出し直します");
                     }
-                    else if (Time.time >= entry.RespawnAt && seeker)
+                    else if (Time.time >= entry.RespawnAt && anySeeker)
                     {
                         (respawn ?? (respawn = new List<PlayerAvatar>())).Add(hider);
                     }
@@ -185,7 +212,8 @@ namespace HideAndSeek
                 try
                 {
                     Follow(entry, hider);
-                    if (canCatch && seeker && GrabbedBy(entry.Obj, seeker))
+                    PlayerAvatar grabber = canCatch ? GrabbedBy(entry.Obj, seekers) : null;
+                    if (grabber)
                     {
                         if (entry.GrabbedSince < 0f)
                         {
@@ -196,6 +224,7 @@ namespace HideAndSeek
                         {
                             entry.GrabTriggered = true;
                             caught = hider;
+                            caughtBy = grabber;
                         }
                     }
                     else
@@ -204,9 +233,9 @@ namespace HideAndSeek
                         entry.GrabTriggered = false;
                     }
                     // ときどき別の貴重品に変える(だれかがつかんでいる間と、鬼から見えている間は待つ)
-                    if (entry.NextSwapAt > 0f && Time.time >= entry.NextSwapAt && seeker && entry.Obj.playerGrabbing.Count == 0)
+                    if (entry.NextSwapAt > 0f && Time.time >= entry.NextSwapAt && anySeeker && entry.Obj.playerGrabbing.Count == 0)
                     {
-                        if (Plugin.DisguiseSwapUnseen.Value && SeekerSees(entry.Obj, seeker))
+                        if (Plugin.DisguiseSwapUnseen.Value && seekers.Any(s => SeekerSees(entry.Obj, s)))
                         {
                             entry.NextSwapAt = Time.time + 2f;
                         }
@@ -233,7 +262,7 @@ namespace HideAndSeek
                 foreach (PlayerAvatar hider in respawn)
                 {
                     Entries.Remove(Net.IdOf(hider));
-                    Spawn(hider, seeker);
+                    Spawn(hider, seekers);
                 }
             }
             if (swap != null)
@@ -255,7 +284,7 @@ namespace HideAndSeek
                     Plugin.Log.LogInfo($"{Net.NameOf(hider)} の見た目を変えます");
                     Entries.Remove(entry.HiderId);
                     DestroyObject(entry.Obj);
-                    Spawn(hider, seeker, next);
+                    Spawn(hider, seekers, next);
                 }
             }
             return caught;
@@ -283,16 +312,17 @@ namespace HideAndSeek
             rb.MoveRotation(rot);
         }
 
-        private static bool GrabbedBy(PhysGrabObject obj, PlayerAvatar seeker)
+        /// <summary>つかんでいる鬼(いなければ null)。</summary>
+        private static PlayerAvatar GrabbedBy(PhysGrabObject obj, List<PlayerAvatar> seekers)
         {
             foreach (PhysGrabber grabber in obj.playerGrabbing)
             {
-                if (grabber && grabber.playerAvatar == seeker)
+                if (grabber && grabber.playerAvatar && seekers.Contains(grabber.playerAvatar))
                 {
-                    return true;
+                    return grabber.playerAvatar;
                 }
             }
-            return false;
+            return null;
         }
 
         /// <summary>
